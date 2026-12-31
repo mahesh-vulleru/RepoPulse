@@ -1,0 +1,1 @@
+{"expo":{"name":"RepoPulse","slug":"repopulse","version":"1.0.0","orientation":"portrait","userInterfaceStyle":"light","splash":{"backgroundColor":"#f7f9fc"},"ios":{"supportsTablet":true,"bundleIdentifier":"com.repopulse.app"},"android":{"package":"com.repopulse.app","adaptiveIcon":{"backgroundColor":"#ffffff"}},"web":{"bundler":"metro"}}}

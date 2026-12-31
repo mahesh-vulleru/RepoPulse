@@ -1,0 +1,15 @@
+{
+  "name": "repopulse",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": ["apps/web", "apps/api", "apps/mobile", "packages/shared"],
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c blue,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm --workspace apps/api run dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "dev:mobile": "npm --workspace apps/mobile run start",
+    "build": "npm --workspace apps/api run build && npm --workspace apps/web run build",
+    "install:all": "npm install"
+  },
+  "devDependencies": { "concurrently": "^9.1.2", "typescript": "^5.7.3" }
+}
