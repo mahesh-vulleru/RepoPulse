@@ -345,12 +345,6 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 });
 
 app.post('/api/auth/register', authLimiter, async (req, res) => {
-  if (!env.allowRegistration) {
-    res.status(403).json({
-      message: 'Public registration is disabled. Contact your administrator.',
-    });
-    return;
-  }
   const input = z
     .object({
       name: z.string().trim().min(2),
@@ -365,12 +359,11 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     return;
   }
   try {
-    const role = (await User.countDocuments()) === 0 ? 'Admin' : 'Member';
     const user = await User.create({
-      ...input.data,
+      name: input.data.name,
       email: input.data.email.toLowerCase(),
       passwordHash: await bcrypt.hash(input.data.password, 12),
-      role,
+      role: 'Member',
     });
     await recordActivity(`${user.name} joined the team`, user.name, 'member');
     const token = jwt.sign(
