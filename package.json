@@ -9,6 +9,7 @@
     "dev:web": "npm --workspace apps/web run dev",
     "dev:mobile": "npm --workspace apps/mobile run start",
     "build": "npm --workspace apps/api run build && npm --workspace apps/web run build",
+    "test": "npm --workspace apps/api run test",
     "install:all": "npm install"
   },
   "devDependencies": { "concurrently": "^9.1.2", "typescript": "^5.7.3" }

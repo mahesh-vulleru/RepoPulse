@@ -1,43 +1,1014 @@
-import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import dotenv from 'dotenv';
+dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+dotenv.config();
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import multer from 'multer';
+import { rateLimit } from 'express-rate-limit';
+import { Server } from 'socket.io';
 import mongoose, { Schema, model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import { loadEnv } from './env';
+import {
+  parsePagination,
+  projectCreateSchema,
+  projectUpdateSchema,
+} from './validation';
 
+const env = loadEnv();
 const app = express();
-const port = Number(process.env.PORT || 4000);
-const secret = process.env.JWT_SECRET || 'development-secret-change-me';
-app.use(cors({ origin: process.env.WEB_ORIGIN?.split(',') || true }));
-app.use(express.json());
+const server = http.createServer(app);
+const secret = env.jwtSecret;
+const io = new Server(server, { cors: { origin: env.webOrigins } });
 
-const User = model('User', new Schema({ name: { type: String, required: true }, email: { type: String, unique: true, required: true, lowercase: true }, passwordHash: { type: String, required: true }, role: { type: String, enum: ['Admin','Member'], default: 'Member' }, avatar: String }, { timestamps: true }));
-const Project = model('Project', new Schema({ name: { type: String, required: true }, creator: { type: String, required: true }, githubUrl: { type: String, required: true }, startDate: { type: Date, required: true }, endDate: { type: Date, required: true }, status: { type: String, enum: ['Planning','In Progress','Completed','On Hold'], default: 'Planning' } }, { timestamps: true }));
-const Activity = model('Activity', new Schema({ text: { type: String, required: true }, actor: { type: String, required: true }, type: String }, { timestamps: true }));
-type AuthRequest = express.Request & { user?: { id: string; role: string; name: string } };
-const auth: express.RequestHandler = (req, res, next) => { const token = req.headers.authorization?.replace(/^Bearer\s+/i, ''); if (!token) { res.status(401).json({ message: 'Sign in required' }); return; } try { (req as AuthRequest).user = jwt.verify(token, secret) as AuthRequest['user']; next(); } catch { res.status(401).json({ message: 'Session expired. Sign in again.' }); } };
-const admin: express.RequestHandler = (req, res, next) => { if ((req as AuthRequest).user?.role !== 'Admin') { res.status(403).json({ message: 'Administrator access required' }); return; } next(); };
-const recordActivity = async (text: string, actor: string, type: string) => Activity.create({ text, actor, type });
-const safeUser = (u: any) => ({ _id: String(u._id), name: u.name, email: u.email, role: u.role, avatar: u.avatar });
+io.use((socket, next) => {
+  const token =
+    typeof socket.handshake.auth?.token === 'string'
+      ? socket.handshake.auth.token
+      : '';
+  if (!token) {
+    next(new Error('Sign in required'));
+    return;
+  }
+  try {
+    socket.data.user = jwt.verify(token, secret);
+    next();
+  } catch {
+    next(new Error('Session expired. Sign in again.'));
+  }
+});
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
-app.post('/api/auth/login', async (req, res) => { const input = z.object({ email: z.string().email(), password: z.string().min(1) }).safeParse(req.body); if (!input.success) { res.status(400).json({ message: 'Enter a valid email and password.' }); return; } const user = await User.findOne({ email: input.data.email.toLowerCase() }); if (!user || !await bcrypt.compare(input.data.password, user.passwordHash)) { res.status(401).json({ message: 'Email or password is incorrect.' }); return; } const token = jwt.sign({ id: user.id, role: user.role, name: user.name }, secret, { expiresIn: '7d' }); res.json({ token, user: safeUser(user) }); });
-app.post('/api/auth/register', async (req, res) => { const input = z.object({ name: z.string().trim().min(2), email: z.string().email(), password: z.string().min(8) }).safeParse(req.body); if (!input.success) { res.status(400).json({ message: 'Use a name, valid email and password of at least 8 characters.' }); return; } try { const role = await User.countDocuments() === 0 ? 'Admin' : 'Member'; const user = await User.create({ ...input.data, email: input.data.email.toLowerCase(), passwordHash: await bcrypt.hash(input.data.password, 12), role }); await recordActivity(`${user.name} joined the team`, user.name, 'member'); const token = jwt.sign({ id: user.id, role: user.role, name: user.name }, secret, { expiresIn: '7d' }); res.status(201).json({ token, user: safeUser(user) }); } catch (e: any) { res.status(e.code === 11000 ? 409 : 500).json({ message: e.code === 11000 ? 'That email is already registered.' : 'Could not create account.' }); } });
-app.get('/api/auth/me', auth, async (req, res) => { const user = await User.findById((req as AuthRequest).user?.id); if (!user) { res.status(404).json({ message: 'Account not found' }); return; } res.json({ user: safeUser(user) }); });
-app.get('/api/projects', auth, async (req, res) => { const { status, search } = req.query; const filter: any = {}; if (status && status !== 'All') filter.status = status; if (search) filter.$or = [{ name: { $regex: String(search), $options: 'i' } }, { creator: { $regex: String(search), $options: 'i' } }]; res.json(await Project.find(filter).sort({ createdAt: -1 })); });
-const projectSchema = z.object({ name: z.string().trim().min(2), creator: z.string().trim().min(2), githubUrl: z.string().url(), startDate: z.string(), endDate: z.string(), status: z.enum(['Planning','In Progress','Completed','On Hold']) }).refine(d => new Date(d.endDate) >= new Date(d.startDate), { message: 'End date must be on or after start date.' });
-app.post('/api/projects', auth, async (req, res) => { const input = projectSchema.safeParse(req.body); if (!input.success) { res.status(400).json({ message: input.error.issues[0]?.message || 'Check the project details.' }); return; } const p = await Project.create(input.data); await recordActivity(`${p.name} was registered`, (req as AuthRequest).user?.name || p.creator, 'project'); res.status(201).json(p); });
-app.patch('/api/projects/:id', auth, async (req, res) => { const input = projectSchema.partial().safeParse(req.body); if (!input.success) { res.status(400).json({ message: 'Check the project details.' }); return; } const p = await Project.findByIdAndUpdate(req.params.id, input.data, { new: true, runValidators: true }); if (!p) { res.status(404).json({ message: 'Project not found' }); return; } await recordActivity(`${p.name} was updated`, (req as AuthRequest).user?.name || '', 'project'); res.json(p); });
-app.delete('/api/projects/:id', auth, admin, async (req, res) => { const p = await Project.findByIdAndDelete(req.params.id); if (!p) { res.status(404).json({ message: 'Project not found' }); return; } await recordActivity(`${p.name} was removed`, (req as AuthRequest).user?.name || '', 'project'); res.status(204).end(); });
-app.get('/api/team', auth, async (_req, res) => res.json((await User.find().sort({ createdAt: 1 })).map(safeUser)));
-app.post('/api/team', auth, admin, async (req, res) => { const input = z.object({ name: z.string().trim().min(2), email: z.string().email(), password: z.string().min(8), role: z.enum(['Admin','Member']) }).safeParse(req.body); if (!input.success) { res.status(400).json({ message: 'Enter a name, valid email, role and password of at least 8 characters.' }); return; } try { const user = await User.create({ ...input.data, email: input.data.email.toLowerCase(), passwordHash: await bcrypt.hash(input.data.password, 12) }); await recordActivity(`${user.name} joined the team`, (req as AuthRequest).user?.name || '', 'member'); res.status(201).json(safeUser(user)); } catch (e: any) { res.status(e.code === 11000 ? 409 : 500).json({ message: e.code === 11000 ? 'That email is already registered.' : 'Could not add member.' }); } });
-app.patch('/api/team/:id', auth, admin, async (req, res) => { const input = z.object({ name: z.string().trim().min(2).optional(), role: z.enum(['Admin','Member']).optional() }).safeParse(req.body); if (!input.success) { res.status(400).json({ message: 'Invalid team update.' }); return; } if (req.params.id === (req as AuthRequest).user?.id && input.data.role === 'Member') { res.status(400).json({ message: 'You cannot remove your own administrator role.' }); return; } const member = await User.findByIdAndUpdate(req.params.id, input.data, { new: true }); if (!member) { res.status(404).json({ message: 'Team member not found.' }); return; } res.json(safeUser(member)); });
-app.delete('/api/team/:id', auth, admin, async (req, res) => { if (req.params.id === (req as AuthRequest).user?.id) { res.status(400).json({ message: 'You cannot remove your own account.' }); return; } const user = await User.findByIdAndDelete(req.params.id); if (!user) { res.status(404).json({ message: 'Team member not found.' }); return; } await recordActivity(`${user.name} left the team`, (req as AuthRequest).user?.name || '', 'member'); res.status(204).end(); });
-app.get('/api/activities', auth, async (_req, res) => res.json(await Activity.find().sort({ createdAt: -1 }).limit(40)));
-app.get('/api/dashboard', auth, async (_req, res) => { const [totalProjects, inProgress, completed, teamMembers, recentProjects, activities] = await Promise.all([Project.countDocuments(), Project.countDocuments({ status: 'In Progress' }), Project.countDocuments({ status: 'Completed' }), User.countDocuments(), Project.find().sort({ createdAt: -1 }).limit(5), Activity.find().sort({ createdAt: -1 }).limit(5)]); res.json({ stats: { totalProjects, inProgress, completed, teamMembers }, recentProjects, activities }); });
-app.get('/api/reports', auth, async (_req, res) => { const projects = await Project.find().sort({ createdAt: -1 }); const grouped = await Project.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]); res.json({ total: projects.length, statuses: grouped.map(x => ({ status: x._id, count: x.count })), projects }); });
-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => { console.error(err); res.status(500).json({ message: 'Something went wrong.' }); });
+const emitUpdate = (
+  resource: 'project' | 'team',
+  action: 'created' | 'updated' | 'deleted',
+  actor: string
+) => {
+  io.emit('workspace:updated', {
+    resource,
+    action,
+    actor,
+    at: new Date().toISOString(),
+  });
+};
 
-async function start() { try { if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required. Copy .env.example to .env.'); await mongoose.connect(process.env.MONGODB_URI); console.log('Connected to MongoDB'); app.listen(port, () => console.log(`RepoPulse API listening on http://localhost:${port}`)); } catch (error) { console.error('API startup failed:', error); process.exit(1); } }
+app.use(helmet());
+app.use(cors({ origin: env.webOrigins }));
+app.use(express.json({ limit: '1mb' }));
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Too many requests. Please try again later.' },
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Too many authentication attempts. Please try again later.' },
+});
+
+app.use('/api', apiLimiter);
+
+const User = model(
+  'User',
+  new Schema(
+    {
+      name: { type: String, required: true },
+      email: { type: String, unique: true, required: true, lowercase: true },
+      passwordHash: { type: String, required: true },
+      role: { type: String, enum: ['Admin', 'Member'], default: 'Member' },
+      avatar: String,
+    },
+    { timestamps: true }
+  )
+);
+const uploadsRoot = path.resolve(__dirname, '../uploads');
+fs.mkdirSync(uploadsRoot, { recursive: true });
+
+const allowedExtensions = new Set([
+  '.zip', '.pdf', '.doc', '.docx', '.xls', '.xlsx',
+  '.ppt', '.pptx', '.csv', '.txt', '.md', '.json',
+  '.png', '.jpg', '.jpeg', '.webp',
+]);
+
+const storage = multer.diskStorage({
+  destination: (req, _file, cb) => {
+    const dir = path.join(uploadsRoot, String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, ''));
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `${crypto.randomUUID()}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 25 * 1024 * 1024, files: 10 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!allowedExtensions.has(ext)) {
+      cb(new Error(`File type ${ext || '(none)'} is not supported.`));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const Project = model(
+  'Project',
+  new Schema(
+    {
+      name: { type: String, required: true },
+      creator: { type: String, required: true },
+      updatedBy: String,
+      githubUrl: { type: String, required: true },
+      defaultBranch: { type: String, default: 'main' },
+      category: { type: String, default: '' },
+      description: { type: String, default: '' },
+      priority: {
+        type: String,
+        enum: ['Low', 'Medium', 'High', 'Critical'],
+        default: 'Medium',
+      },
+      techStack: { type: [String], default: [] },
+      startDate: { type: Date, required: true },
+      endDate: { type: Date, required: true },
+      completionDate: { type: Date },
+      status: {
+        type: String,
+        enum: ['Planning', 'In Progress', 'Completed', 'On Hold'],
+        default: 'Planning',
+      },
+      progress: { type: Number, default: 0, min: 0, max: 100 },
+      archived: { type: Boolean, default: false },
+      outputFiles: {
+        type: [
+          new Schema(
+            {
+              originalName: { type: String, required: true },
+              storedName: { type: String, required: true },
+              mimeType: { type: String, required: true },
+              size: { type: Number, required: true },
+              version: { type: Number, default: 1 },
+              uploadedBy: { type: String, required: true },
+              uploadedAt: { type: Date, default: Date.now },
+            },
+            { _id: true }
+          ),
+        ],
+        default: [],
+      },
+    },
+    { timestamps: true }
+  )
+);
+const Task = model(
+  'Task',
+  new Schema(
+    {
+      projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+      title: { type: String, required: true },
+      assignee: { type: String, default: '' },
+      status: { type: String, enum: ['Pending', 'In Progress', 'Completed'], default: 'Pending' },
+      dueDate: { type: Date },
+      createdBy: { type: String, required: true },
+    },
+    { timestamps: true }
+  )
+);
+const Milestone = model(
+  'Milestone',
+  new Schema(
+    {
+      projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+      title: { type: String, required: true },
+      dueDate: { type: Date, required: true },
+      completed: { type: Boolean, default: false },
+      createdBy: { type: String, required: true },
+    },
+    { timestamps: true }
+  )
+);
+const Comment = model(
+  'Comment',
+  new Schema(
+    {
+      projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+      parentId: { type: Schema.Types.ObjectId, ref: 'Comment', default: null },
+      authorId: { type: String, required: true },
+      authorName: { type: String, required: true },
+      text: { type: String, required: true },
+      mentions: { type: [String], default: [] },
+    },
+    { timestamps: true }
+  )
+);
+const Notification = model(
+  'Notification',
+  new Schema(
+    {
+      recipient: { type: String, default: 'all', index: true },
+      title: { type: String, required: true },
+      message: { type: String, required: true },
+      type: { type: String, default: 'info' },
+      read: { type: Boolean, default: false },
+      projectId: { type: String },
+    },
+    { timestamps: true }
+  )
+);
+
+const createNotification = async (
+  title: string,
+  message: string,
+  type: string,
+  projectId?: string,
+  recipient = 'all'
+) => Notification.create({ title, message, type, projectId, recipient });
+
+const syncProjectProgress = async (projectId: string) => {
+  const [total, done] = await Promise.all([
+    Task.countDocuments({ projectId }),
+    Task.countDocuments({ projectId, status: 'Completed' }),
+  ]);
+  if (total > 0) {
+    const progress = Math.round((done / total) * 100);
+    await Project.findByIdAndUpdate(projectId, { progress });
+  }
+};
+const Activity = model(
+  'Activity',
+  new Schema(
+    {
+      text: { type: String, required: true },
+      actor: { type: String, required: true },
+      type: String,
+    },
+    { timestamps: true }
+  )
+);
+
+type AuthRequest = express.Request & {
+  user?: { id: string; role: string; name: string };
+};
+
+const auth: express.RequestHandler = (req, res, next) => {
+  const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  if (!token) {
+    res.status(401).json({ message: 'Sign in required' });
+    return;
+  }
+  try {
+    (req as AuthRequest).user = jwt.verify(token, secret) as AuthRequest['user'];
+    next();
+  } catch {
+    res.status(401).json({ message: 'Session expired. Sign in again.' });
+  }
+};
+
+const admin: express.RequestHandler = (req, res, next) => {
+  if ((req as AuthRequest).user?.role !== 'Admin') {
+    res.status(403).json({ message: 'Administrator access required' });
+    return;
+  }
+  next();
+};
+
+const recordActivity = async (text: string, actor: string, type: string) =>
+  Activity.create({ text, actor, type });
+
+const safeUser = (u: any) => ({
+  _id: String(u._id),
+  name: u.name,
+  email: u.email,
+  role: u.role,
+  avatar: u.avatar,
+});
+
+app.get('/api/health', (_req, res) =>
+  res.json({
+    ok: true,
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  })
+);
+
+app.post('/api/auth/login', authLimiter, async (req, res) => {
+  const input = z
+    .object({ email: z.string().email(), password: z.string().min(1) })
+    .safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ message: 'Enter a valid email and password.' });
+    return;
+  }
+  const user = await User.findOne({ email: input.data.email.toLowerCase() });
+  if (!user || !(await bcrypt.compare(input.data.password, user.passwordHash))) {
+    res.status(401).json({ message: 'Email or password is incorrect.' });
+    return;
+  }
+  const token = jwt.sign(
+    { id: user.id, role: user.role, name: user.name },
+    secret,
+    { expiresIn: '7d' }
+  );
+  res.json({ token, user: safeUser(user) });
+});
+
+app.post('/api/auth/register', authLimiter, async (req, res) => {
+  if (!env.allowRegistration) {
+    res.status(403).json({
+      message: 'Public registration is disabled. Contact your administrator.',
+    });
+    return;
+  }
+  const input = z
+    .object({
+      name: z.string().trim().min(2),
+      email: z.string().email(),
+      password: z.string().min(8),
+    })
+    .safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({
+      message: 'Use a name, valid email and password of at least 8 characters.',
+    });
+    return;
+  }
+  try {
+    const role = (await User.countDocuments()) === 0 ? 'Admin' : 'Member';
+    const user = await User.create({
+      ...input.data,
+      email: input.data.email.toLowerCase(),
+      passwordHash: await bcrypt.hash(input.data.password, 12),
+      role,
+    });
+    await recordActivity(`${user.name} joined the team`, user.name, 'member');
+    const token = jwt.sign(
+      { id: user.id, role: user.role, name: user.name },
+      secret,
+      { expiresIn: '7d' }
+    );
+    res.status(201).json({ token, user: safeUser(user) });
+  } catch (e: any) {
+    res.status(e.code === 11000 ? 409 : 500).json({
+      message:
+        e.code === 11000
+          ? 'That email is already registered.'
+          : 'Could not create account.',
+    });
+  }
+});
+
+app.get('/api/auth/me', auth, async (req, res) => {
+  const user = await User.findById((req as AuthRequest).user?.id);
+  if (!user) {
+    res.status(404).json({ message: 'Account not found' });
+    return;
+  }
+  res.json({ user: safeUser(user) });
+});
+
+app.get('/api/projects', auth, async (req, res) => {
+  const { status, search } = req.query;
+  let pagination;
+  try {
+    pagination = parsePagination(req.query as Record<string, unknown>);
+  } catch (err) {
+    res.status(400).json({ message: (err as Error).message });
+    return;
+  }
+
+  const filter: any = {};
+  if (status && status !== 'All') filter.status = status;
+  if (search) {
+    filter.$or = [
+      { name: { $regex: String(search), $options: 'i' } },
+      { creator: { $regex: String(search), $options: 'i' } },
+    ];
+  }
+
+  if (!pagination.enabled) {
+    res.json(await Project.find(filter).sort({ createdAt: -1 }));
+    return;
+  }
+
+  const [items, total] = await Promise.all([
+    Project.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit),
+    Project.countDocuments(filter),
+  ]);
+  res.json({
+    items,
+    page: pagination.page,
+    limit: pagination.limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / pagination.limit)),
+  });
+});
+
+app.post('/api/projects', auth, async (req, res) => {
+  const input = projectCreateSchema.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({
+      message: input.error.issues[0]?.message || 'Check the project details.',
+    });
+    return;
+  }
+  const normalizedUrl = input.data.githubUrl.trim().replace(/\/+$/, '');
+  const dup = await Project.findOne({ githubUrl: new RegExp(`^${normalizedUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`, 'i') });
+  if (dup) {
+    res.status(409).json({ message: 'A project with this GitHub repository URL already exists.' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || input.data.creator;
+  const p = await Project.create({
+    ...input.data,
+    githubUrl: normalizedUrl,
+    updatedBy: actor,
+    completionDate: input.data.status === 'Completed' ? new Date() : undefined,
+  });
+  await recordActivity(`${p.name} was registered`, actor, 'project');
+  await createNotification('New project added', `${actor} registered ${p.name}`, 'project', String(p._id));
+  emitUpdate('project', 'created', actor);
+  res.status(201).json(p);
+});
+
+app.patch('/api/projects/:id', auth, async (req, res) => {
+  const input = projectUpdateSchema.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({
+      message: input.error.issues[0]?.message || 'Check the project details.',
+    });
+    return;
+  }
+  const existing = await Project.findById(req.params.id);
+  if (!existing) {
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  const nextStart = input.data.startDate
+    ? Date.parse(input.data.startDate)
+    : existing.startDate.getTime();
+  const nextEnd = input.data.endDate
+    ? Date.parse(input.data.endDate)
+    : existing.endDate.getTime();
+  if (nextEnd < nextStart) {
+    res
+      .status(400)
+      .json({ message: 'End date must be on or after start date.' });
+    return;
+  }
+
+  const actor = (req as AuthRequest).user?.name || '';
+  const p = await Project.findByIdAndUpdate(
+    req.params.id,
+    { ...input.data, updatedBy: actor },
+    {
+      new: true,
+      runValidators: true,
+    }
+  );
+  await recordActivity(`${p!.name} was updated`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.json(p);
+});
+
+app.delete('/api/projects/:id', auth, async (req, res) => {
+  const p = await Project.findByIdAndDelete(req.params.id);
+  if (!p) {
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || '';
+  await recordActivity(`${p.name} was removed`, actor, 'project');
+  emitUpdate('project', 'deleted', actor);
+  res.status(204).end();
+});
+
+app.post('/api/projects/:id/files', auth, upload.array('files', 10), async (req, res) => {
+  const project = await Project.findById(req.params.id);
+  const files = (req.files as Express.Multer.File[]) || [];
+  if (!project) {
+    files.forEach((f) => fs.rmSync(f.path, { force: true }));
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  if (files.length === 0) {
+    res.status(400).json({ message: 'Select at least one file to upload.' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || 'Member';
+  const added = files.map((f) => {
+    const baseName = path.basename(f.originalname);
+    const prevVersions = project.outputFiles.filter((x) => x.originalName === baseName);
+    return {
+      originalName: baseName,
+      storedName: f.filename,
+      mimeType: f.mimetype || 'application/octet-stream',
+      size: f.size,
+      version: prevVersions.length + 1,
+      uploadedBy: actor,
+      uploadedAt: new Date(),
+    };
+  });
+  project.outputFiles.push(...added);
+  project.updatedBy = actor;
+  await project.save();
+  await recordActivity(
+    `uploaded ${files.length} file${files.length === 1 ? '' : 's'} to ${project.name}`,
+    actor,
+    'project'
+  );
+  await createNotification('Files uploaded', `${actor} uploaded ${files.length} file(s) to ${project.name}`, 'file', String(project._id));
+  emitUpdate('project', 'updated', actor);
+  res.status(201).json(project);
+});
+
+app.get('/api/projects/:id/files/:fileId/download', auth, async (req, res) => {
+  const project = await Project.findById(req.params.id);
+  const file = project?.outputFiles.id(String(req.params.fileId));
+  if (!project || !file) {
+    res.status(404).json({ message: 'File not found' });
+    return;
+  }
+  const safeDir = path.join(uploadsRoot, String(project._id));
+  const fullPath = path.resolve(safeDir, path.basename(file.storedName));
+  if (!fullPath.startsWith(safeDir) || !fs.existsSync(fullPath)) {
+    res.status(404).json({ message: 'Stored file not found' });
+    return;
+  }
+  res.setHeader('Content-Type', file.mimeType);
+  if (req.query.preview === '1') {
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${file.originalName.replace(/"/g, '')}"`
+    );
+    res.sendFile(fullPath);
+    return;
+  }
+  res.download(fullPath, file.originalName);
+});
+
+app.delete('/api/projects/:id/files/:fileId', auth, async (req, res) => {
+  const project = await Project.findById(req.params.id);
+  const file = project?.outputFiles.id(String(req.params.fileId));
+  if (!project || !file) {
+    res.status(404).json({ message: 'File not found' });
+    return;
+  }
+  const safeDir = path.join(uploadsRoot, String(project._id));
+  const fullPath = path.resolve(safeDir, path.basename(file.storedName));
+  if (fullPath.startsWith(safeDir)) {
+    fs.rmSync(fullPath, { force: true });
+  }
+  const actor = (req as AuthRequest).user?.name || 'Member';
+  const removedName = file.originalName;
+  file.deleteOne();
+  project.updatedBy = actor;
+  await project.save();
+  await recordActivity(
+    `removed ${removedName} from ${project.name}`,
+    actor,
+    'project'
+  );
+  emitUpdate('project', 'updated', actor);
+  res.status(204).end();
+});
+
+app.post('/api/projects/:id/duplicate', auth, async (req, res) => {
+  const src = await Project.findById(req.params.id);
+  if (!src) {
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || src.creator;
+  const copy = await Project.create({
+    name: `${src.name} (Copy)`,
+    creator: actor,
+    updatedBy: actor,
+    githubUrl: `${src.githubUrl}-copy-${Date.now()}`,
+    defaultBranch: src.defaultBranch || 'main',
+    category: src.category,
+    description: src.description,
+    priority: src.priority,
+    techStack: src.techStack,
+    startDate: src.startDate,
+    endDate: src.endDate,
+    status: 'Planning',
+    progress: 0,
+    archived: false,
+  });
+  await recordActivity(`duplicated ${src.name}`, actor, 'project');
+  emitUpdate('project', 'created', actor);
+  res.status(201).json(copy);
+});
+
+app.patch('/api/projects/:id/archive', auth, async (req, res) => {
+  const archived = Boolean(req.body?.archived ?? true);
+  const p = await Project.findByIdAndUpdate(req.params.id, { archived }, { new: true });
+  if (!p) {
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || '';
+  await recordActivity(`${archived ? 'archived' : 'unarchived'} ${p.name}`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.json(p);
+});
+
+app.get('/api/projects/:id/github', auth, async (req, res) => {
+  const p = await Project.findById(req.params.id);
+  if (!p) {
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  const match = p.githubUrl.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i);
+  if (!match) {
+    res.status(400).json({ message: 'Invalid GitHub repository URL' });
+    return;
+  }
+  const owner = match[1];
+  const repo = match[2].replace(/\.git$/, '');
+  const headers: Record<string, string> = { Accept: 'application/vnd.github+json', 'User-Agent': 'RepoPulse' };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  try {
+    const [repoRes, commitsRes, branchesRes, pullsRes] = await Promise.all([
+      fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers }),
+      fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=5`, { headers }),
+      fetch(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=10`, { headers }),
+      fetch(`https://api.github.com/repos/${owner}/${repo}/pulls?state=open&per_page=5`, { headers }),
+    ]);
+    if (!repoRes.ok) {
+      res.json({ owner, repo, defaultBranch: p.defaultBranch || 'main', available: false, message: 'GitHub API unavailable or private repo without GITHUB_TOKEN.' });
+      return;
+    }
+    const repoData: any = await repoRes.json();
+    const commits: any[] = commitsRes.ok ? await commitsRes.json() : [];
+    const branches: any[] = branchesRes.ok ? await branchesRes.json() : [];
+    const pulls: any[] = pullsRes.ok ? await pullsRes.json() : [];
+    res.json({
+      available: true,
+      owner,
+      repo,
+      defaultBranch: repoData.default_branch,
+      updatedAt: repoData.pushed_at || repoData.updated_at,
+      stars: repoData.stargazers_count,
+      openIssues: repoData.open_issues_count,
+      commits: commits.map((c) => ({ sha: String(c.sha).slice(0, 7), message: c.commit?.message?.split('\n')[0] || '', author: c.commit?.author?.name || '', date: c.commit?.author?.date })),
+      branches: branches.map((b) => b.name),
+      pulls: pulls.map((pr) => ({ number: pr.number, title: pr.title, user: pr.user?.login || '' })),
+    });
+  } catch {
+    res.json({ owner, repo, defaultBranch: p.defaultBranch || 'main', available: false, message: 'Could not reach GitHub API.' });
+  }
+});
+
+// Tasks
+app.get('/api/tasks', auth, async (req, res) => {
+  const filter: any = {};
+  if (req.query.projectId) filter.projectId = req.query.projectId;
+  res.json(await Task.find(filter).sort({ createdAt: -1 }));
+});
+app.post('/api/tasks', auth, async (req, res) => {
+  const input = z.object({ projectId: z.string().min(1), title: z.string().trim().min(2), assignee: z.string().optional(), status: z.enum(['Pending', 'In Progress', 'Completed']).default('Pending'), dueDate: z.string().optional() }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Invalid task details.' }); return; }
+  const actor = (req as AuthRequest).user?.name || '';
+  const task = await Task.create({ ...input.data, dueDate: input.data.dueDate || undefined, createdBy: actor });
+  await syncProjectProgress(input.data.projectId);
+  await recordActivity(`added task "${task.title}"`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.status(201).json(task);
+});
+app.patch('/api/tasks/:id', auth, async (req, res) => {
+  const input = z.object({ title: z.string().trim().min(2).optional(), assignee: z.string().optional(), status: z.enum(['Pending', 'In Progress', 'Completed']).optional(), dueDate: z.string().optional() }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Invalid task update.' }); return; }
+  const task = await Task.findByIdAndUpdate(req.params.id, input.data, { new: true });
+  if (!task) { res.status(404).json({ message: 'Task not found' }); return; }
+  await syncProjectProgress(String(task.projectId));
+  const actor = (req as AuthRequest).user?.name || '';
+  await recordActivity(`updated task "${task.title}" (${task.status})`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.json(task);
+});
+app.delete('/api/tasks/:id', auth, async (req, res) => {
+  const task = await Task.findByIdAndDelete(req.params.id);
+  if (!task) { res.status(404).json({ message: 'Task not found' }); return; }
+  await syncProjectProgress(String(task.projectId));
+  const actor = (req as AuthRequest).user?.name || '';
+  emitUpdate('project', 'updated', actor);
+  res.status(204).end();
+});
+
+// Milestones
+app.get('/api/milestones', auth, async (req, res) => {
+  const filter: any = {};
+  if (req.query.projectId) filter.projectId = req.query.projectId;
+  res.json(await Milestone.find(filter).sort({ dueDate: 1 }));
+});
+app.post('/api/milestones', auth, async (req, res) => {
+  const input = z.object({ projectId: z.string().min(1), title: z.string().trim().min(2), dueDate: z.string().min(1) }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Invalid milestone details.' }); return; }
+  const actor = (req as AuthRequest).user?.name || '';
+  const ms = await Milestone.create({ ...input.data, createdBy: actor });
+  await recordActivity(`added milestone "${ms.title}"`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.status(201).json(ms);
+});
+app.patch('/api/milestones/:id', auth, async (req, res) => {
+  const ms = await Milestone.findByIdAndUpdate(req.params.id, { completed: Boolean(req.body?.completed), ...(req.body?.title ? { title: req.body.title } : {}) }, { new: true });
+  if (!ms) { res.status(404).json({ message: 'Milestone not found' }); return; }
+  const actor = (req as AuthRequest).user?.name || '';
+  await recordActivity(`${ms.completed ? 'completed' : 'reopened'} milestone "${ms.title}"`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.json(ms);
+});
+app.delete('/api/milestones/:id', auth, async (req, res) => {
+  const ms = await Milestone.findByIdAndDelete(req.params.id);
+  if (!ms) { res.status(404).json({ message: 'Milestone not found' }); return; }
+  emitUpdate('project', 'updated', (req as AuthRequest).user?.name || '');
+  res.status(204).end();
+});
+
+// Comments
+app.get('/api/projects/:id/comments', auth, async (req, res) => {
+  res.json(await Comment.find({ projectId: req.params.id }).sort({ createdAt: 1 }));
+});
+app.post('/api/projects/:id/comments', auth, async (req, res) => {
+  const input = z.object({ text: z.string().trim().min(1).max(2000), parentId: z.string().nullable().optional() }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Enter a comment.' }); return; }
+  const user = (req as AuthRequest).user!;
+  const mentions = Array.from(input.data.text.matchAll(/@([A-Za-z0-9_]+)/g)).map((m) => m[1]);
+  const comment = await Comment.create({
+    projectId: req.params.id,
+    parentId: input.data.parentId || null,
+    authorId: user.id,
+    authorName: user.name,
+    text: input.data.text,
+    mentions,
+  });
+  await recordActivity(`commented on a project`, user.name, 'project');
+  if (mentions.length) {
+    await createNotification('Mention in comment', `${user.name} mentioned ${mentions.join(', ')}`, 'mention', String(req.params.id));
+  }
+  emitUpdate('project', 'updated', user.name);
+  res.status(201).json(comment);
+});
+app.delete('/api/comments/:id', auth, async (req, res) => {
+  const c = await Comment.findById(req.params.id);
+  if (!c) { res.status(404).json({ message: 'Comment not found' }); return; }
+  if (c.authorId !== (req as AuthRequest).user?.id && (req as AuthRequest).user?.role !== 'Admin') {
+    res.status(403).json({ message: 'You can only delete your own comments.' });
+    return;
+  }
+  await c.deleteOne();
+  emitUpdate('project', 'updated', (req as AuthRequest).user?.name || '');
+  res.status(204).end();
+});
+
+// Notifications
+app.get('/api/notifications', auth, async (_req, res) => {
+  res.json(await Notification.find().sort({ createdAt: -1 }).limit(50));
+});
+app.patch('/api/notifications/:id/read', auth, async (req, res) => {
+  const n = await Notification.findByIdAndUpdate(req.params.id, { read: true }, { new: true });
+  if (!n) { res.status(404).json({ message: 'Notification not found' }); return; }
+  res.json(n);
+});
+app.post('/api/notifications/read-all', auth, async (_req, res) => {
+  await Notification.updateMany({ read: false }, { read: true });
+  res.json({ ok: true });
+});
+
+app.get('/api/team', auth, async (_req, res) =>
+  res.json((await User.find().sort({ createdAt: 1 })).map(safeUser))
+);
+
+app.post('/api/team', auth, admin, async (req, res) => {
+  const input = z
+    .object({
+      name: z.string().trim().min(2),
+      email: z.string().email(),
+      password: z.string().min(8),
+      role: z.enum(['Admin', 'Member']),
+    })
+    .safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({
+      message:
+        'Enter a name, valid email, role and password of at least 8 characters.',
+    });
+    return;
+  }
+  try {
+    const user = await User.create({
+      ...input.data,
+      email: input.data.email.toLowerCase(),
+      passwordHash: await bcrypt.hash(input.data.password, 12),
+    });
+    await recordActivity(
+      `${user.name} joined the team`,
+      (req as AuthRequest).user?.name || '',
+      'member'
+    );
+    res.status(201).json(safeUser(user));
+  } catch (e: any) {
+    res.status(e.code === 11000 ? 409 : 500).json({
+      message:
+        e.code === 11000
+          ? 'That email is already registered.'
+          : 'Could not add member.',
+    });
+  }
+});
+
+app.patch('/api/team/:id', auth, admin, async (req, res) => {
+  const input = z
+    .object({
+      name: z.string().trim().min(2).optional(),
+      role: z.enum(['Admin', 'Member']).optional(),
+    })
+    .safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ message: 'Invalid team update.' });
+    return;
+  }
+  if (
+    req.params.id === (req as AuthRequest).user?.id &&
+    input.data.role === 'Member'
+  ) {
+    res
+      .status(400)
+      .json({ message: 'You cannot remove your own administrator role.' });
+    return;
+  }
+  const member = await User.findByIdAndUpdate(req.params.id, input.data, {
+    new: true,
+  });
+  if (!member) {
+    res.status(404).json({ message: 'Team member not found.' });
+    return;
+  }
+  res.json(safeUser(member));
+});
+
+app.delete('/api/team/:id', auth, admin, async (req, res) => {
+  if (req.params.id === (req as AuthRequest).user?.id) {
+    res.status(400).json({ message: 'You cannot remove your own account.' });
+    return;
+  }
+  const user = await User.findByIdAndDelete(req.params.id);
+  if (!user) {
+    res.status(404).json({ message: 'Team member not found.' });
+    return;
+  }
+  await recordActivity(
+    `${user.name} left the team`,
+    (req as AuthRequest).user?.name || '',
+    'member'
+  );
+  res.status(204).end();
+});
+
+app.get('/api/activities', auth, async (req, res) => {
+  let pagination;
+  try {
+    pagination = parsePagination(req.query as Record<string, unknown>);
+  } catch (err) {
+    res.status(400).json({ message: (err as Error).message });
+    return;
+  }
+
+  if (!pagination.enabled) {
+    res.json(await Activity.find().sort({ createdAt: -1 }).limit(40));
+    return;
+  }
+
+  const [items, total] = await Promise.all([
+    Activity.find()
+      .sort({ createdAt: -1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit),
+    Activity.countDocuments(),
+  ]);
+  res.json({
+    items,
+    page: pagination.page,
+    limit: pagination.limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / pagination.limit)),
+  });
+});
+
+app.get('/api/dashboard', auth, async (_req, res) => {
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const nextWeek = new Date(now.getTime() + 7 * 86400000);
+  const [
+    totalProjects,
+    inProgress,
+    completed,
+    notStarted,
+    onHold,
+    overdue,
+    createdToday,
+    createdThisMonth,
+    completedThisMonth,
+    teamMembers,
+    recentProjects,
+    upcomingDeadlines,
+    activities,
+    allProjects,
+  ] = await Promise.all([
+    Project.countDocuments({ archived: { $ne: true } }),
+    Project.countDocuments({ status: 'In Progress', archived: { $ne: true } }),
+    Project.countDocuments({ status: 'Completed', archived: { $ne: true } }),
+    Project.countDocuments({ status: 'Planning', archived: { $ne: true } }),
+    Project.countDocuments({ status: 'On Hold', archived: { $ne: true } }),
+    Project.countDocuments({ status: { $ne: 'Completed' }, endDate: { $lt: now }, archived: { $ne: true } }),
+    Project.countDocuments({ createdAt: { $gte: startOfDay } }),
+    Project.countDocuments({ createdAt: { $gte: startOfMonth } }),
+    Project.countDocuments({ status: 'Completed', updatedAt: { $gte: startOfMonth } }),
+    User.countDocuments(),
+    Project.find({ archived: { $ne: true } }).sort({ createdAt: -1 }).limit(5),
+    Project.find({ status: { $ne: 'Completed' }, endDate: { $gte: startOfDay, $lte: nextWeek }, archived: { $ne: true } }).sort({ endDate: 1 }).limit(5),
+    Activity.find().sort({ createdAt: -1 }).limit(5),
+    Project.find({ archived: { $ne: true } }),
+  ]);
+  const memberMap: Record<string, { name: string; total: number; active: number; completed: number }> = {};
+  for (const p of allProjects) {
+    const key = p.creator || 'Unknown';
+    memberMap[key] ||= { name: key, total: 0, active: 0, completed: 0 };
+    memberMap[key].total += 1;
+    if (p.status === 'Completed') memberMap[key].completed += 1;
+    else if (p.status === 'In Progress') memberMap[key].active += 1;
+  }
+  res.json({
+    stats: { totalProjects, inProgress, completed, notStarted, onHold, overdue, createdToday, createdThisMonth, completedThisMonth, teamMembers },
+    recentProjects,
+    upcomingDeadlines,
+    memberStats: Object.values(memberMap),
+    activities,
+  });
+});
+
+app.get('/api/reports', auth, async (_req, res) => {
+  const projects = await Project.find().sort({ createdAt: -1 });
+  const grouped = await Project.aggregate([
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ]);
+  res.json({
+    total: projects.length,
+    statuses: grouped.map((x) => ({ status: x._id, count: x.count })),
+    projects,
+  });
+});
+
+app.use(
+  (
+    err: any,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    if (err instanceof multer.MulterError) {
+      res.status(400).json({ message: err.message });
+      return;
+    }
+    if (typeof err?.message === 'string' && err.message.startsWith('File type ')) {
+      res.status(400).json({ message: err.message });
+      return;
+    }
+    console.error(err);
+    res.status(500).json({ message: 'Something went wrong.' });
+  }
+);
+
+async function start() {
+  try {
+    await mongoose.connect(env.mongodbUri);
+    console.log('Connected to MongoDB');
+    server.listen(env.port, () =>
+      console.log(`RepoPulse API listening on http://localhost:${env.port}`)
+    );
+  } catch (error) {
+    console.error('API startup failed:', error);
+    process.exit(1);
+  }
+}
+
 void start();

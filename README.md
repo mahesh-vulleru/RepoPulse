@@ -1,51 +1,57 @@
 # RepoPulse
 
-RepoPulse is a project and team workspace with a responsive React web app, an Expo mobile app, an Express API, MongoDB persistence, and JWT authentication.
+RepoPulse is a Team Project & GitHub Repository Management Platform with a responsive React web app, an Expo mobile app, an Express + Socket.IO API, MongoDB persistence, and JWT authentication.
 
 ## Prerequisites
 
 - Node.js 20 or newer and npm
-- MongoDB Community Server, or a MongoDB Atlas connection string
+- MongoDB Atlas connection string (or local MongoDB Community Server)
 - Expo Go for running the mobile app on a device (optional)
 
-## First run
+## Local Development
 
-1. Copy `.env.example` to `.env` in the repository root. Set `MONGODB_URI` and replace `JWT_SECRET` with a long random value.
-2. Install dependencies from the repository root: `npm install`
-3. Start MongoDB locally if using the example connection string.
-4. Start API and web app together: `npm run dev`
-5. Open `http://localhost:5173`. Choose **Create an account** to create the first workspace user. The first registered account is assigned the Admin role; subsequent self-registrations become Members.
+1. Copy `.env.example` to `.env` in the repository root. Set `MONGODB_URI` and a strong `JWT_SECRET` (32+ random characters).
+2. Install dependencies: `npm install`
+3. Start API and web app together: `npm run dev`
+4. Open `http://localhost:5174` and choose **Create an account**. The first registered account is assigned the **Admin** role; subsequent self-registrations become **Member**.
+5. Run backend tests: `npm test`
+6. Build API and web bundle: `npm run build`
 
-The API listens at `http://localhost:4000`. `GET /api/health` reports API and database status. See `apps/api/src/index.ts` for the available REST routes. The web client accepts `VITE_API_URL` (defaults to `http://localhost:4000/api`).
+The API listens at `http://localhost:4000` with health check at `GET /api/health`.
 
-## Mobile app
+## Mobile App (Expo)
 
-Set `EXPO_PUBLIC_API_URL` to an address reachable from your device, then run `npm run dev:mobile` from the repository root. For a physical phone, use the computer's LAN IP instead of `localhost`, for example `EXPO_PUBLIC_API_URL=http://192.168.1.20:4000/api`. Open the Expo QR code with Expo Go. The mobile app supports sign in/account creation, dashboard totals, project browsing and status filters, team directory, activity timeline, and report counts. Project registration and team administration are available in the web app.
+Set `EXPO_PUBLIC_API_URL` to a reachable API address (for a physical phone, use your LAN IP or deployed Render URL, e.g. `https://repopulse-api.onrender.com/api`), then run:
 
-## Features
-
-- JWT sign in, account creation, and role-protected admin actions
-- Projects with name, creator, GitHub URL, start/end dates and Planning, In Progress, Completed, or On Hold status
-- Project search, status filtering, registration, and CSV export
-- Team directory and admin member management
-- Activity timeline, workspace dashboard, and project reports
-- Blue and white responsive layouts for desktop and mobile web
-
-## Workspace layout
-
-```text
-apps/
-  api/       Express + TypeScript REST API
-  web/       React + TypeScript + Vite dashboard
-  mobile/    React Native + Expo client
-packages/
-  shared/    Common TypeScript models
+```bash
+npm run dev:mobile
 ```
 
-## Build
+## Production Deployment
 
-`npm run build` compiles the API and creates the optimized web bundle. `npm run dev:mobile` starts Expo separately.
+### 1. MongoDB Atlas
+1. Create a cluster and database user.
+2. Allow network access from your Render service (or `0.0.0.0/0` with strong credentials).
+3. Copy the connection string and append the `/repopulse` database name before `?`.
 
-## Security and deployment notes
+### 2. Render (Backend API)
+1. Push this repo to GitHub and connect it to Render using [`render.yaml`](./render.yaml).
+2. Set the required environment variables in the Render dashboard:
+   - `NODE_ENV=production`
+   - `MONGODB_URI` (MongoDB Atlas URI)
+   - `JWT_SECRET` (32+ random characters)
+   - `WEB_ORIGIN` (your Vercel URL, e.g. `https://repopulse.vercel.app`)
+   - `ALLOW_REGISTRATION=false` (recommended after initial Admin setup)
+   - Optional: `GITHUB_TOKEN`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`
+3. Render uses `/api/health` for health checks.
 
-Keep `.env` out of source control. For production, configure a strong JWT secret, use HTTPS, restrict `WEB_ORIGIN`, and set the mobile API URL to the deployed API. The first-user Admin bootstrap is intended for an empty database; for production, close public registration after workspace setup and create accounts through the Admin team screen.
+### 3. Vercel (React Web Frontend)
+1. Import this repo in Vercel with **Root Directory** set to `apps/web`.
+2. Build command: `npm run build`, Output directory: `dist`.
+3. Add environment variable `VITE_API_URL=https://<your-render-service>.onrender.com/api`.
+4. [`apps/web/vercel.json`](./apps/web/vercel.json) handles SPA client-side routing.
+
+### 4. Cloudflare R2 (Persistent File Storage)
+1. Create an R2 bucket in Cloudflare and generate an R2 API token with read/write access.
+2. Configure `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` in Render environment variables.
+3. Never commit `.env` or expose R2/MongoDB credentials in frontend or mobile code.
