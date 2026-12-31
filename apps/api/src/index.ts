@@ -32,7 +32,16 @@ const env = loadEnv();
 const app = express();
 const server = http.createServer(app);
 const secret = env.jwtSecret;
-const io = new Server(server, { cors: { origin: env.webOrigins } });
+const allowedOrigins = Array.isArray(env.webOrigins)
+  ? Array.from(new Set([...env.webOrigins, 'https://repopulse-web.vercel.app']))
+  : true;
+const corsOptions: cors.CorsOptions = {
+  origin: allowedOrigins,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+};
+const io = new Server(server, { cors: corsOptions });
 
 io.use((socket, next) => {
   const token =
@@ -65,7 +74,8 @@ const emitUpdate = (
 };
 
 app.use(helmet());
-app.use(cors({ origin: env.webOrigins }));
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 
 const apiLimiter = rateLimit({
