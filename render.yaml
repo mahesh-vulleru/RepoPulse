@@ -3,7 +3,7 @@ services:
     name: repopulse-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm --workspace apps/api run build
+    buildCommand: npm ci && node -p "require('typescript/package.json').version" && npm --workspace apps/api exec -- tsc --version && npm run build
     startCommand: npm --workspace apps/api run start
     healthCheckPath: /api/health
     envVars:
