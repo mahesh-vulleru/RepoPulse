@@ -21,11 +21,11 @@ services:
         value: "false"
       - key: GITHUB_TOKEN
         sync: false
-      - key: R2_ACCOUNT_ID
+      - key: APPWRITE_ENDPOINT
         sync: false
-      - key: R2_ACCESS_KEY_ID
+      - key: APPWRITE_PROJECT_ID
         sync: false
-      - key: R2_SECRET_ACCESS_KEY
+      - key: APPWRITE_API_KEY
         sync: false
-      - key: R2_BUCKET_NAME
+      - key: APPWRITE_BUCKET_ID
         sync: false

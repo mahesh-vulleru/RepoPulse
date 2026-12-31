@@ -42,7 +42,7 @@ npm run dev:mobile
    - `JWT_SECRET` (32+ random characters)
    - `WEB_ORIGIN` (your Vercel URL, e.g. `https://repopulse.vercel.app`)
    - `ALLOW_REGISTRATION=false` (recommended after initial Admin setup)
-   - Optional: `GITHUB_TOKEN`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`
+   - Optional: `GITHUB_TOKEN`, `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, `APPWRITE_API_KEY`, `APPWRITE_BUCKET_ID`
 3. Render uses `/api/health` for health checks.
 
 ### 3. Vercel (React Web Frontend)
@@ -51,7 +51,8 @@ npm run dev:mobile
 3. Add environment variable `VITE_API_URL=https://<your-render-service>.onrender.com/api`.
 4. [`apps/web/vercel.json`](./apps/web/vercel.json) handles SPA client-side routing.
 
-### 4. Cloudflare R2 (Persistent File Storage)
-1. Create an R2 bucket in Cloudflare and generate an R2 API token with read/write access.
-2. Configure `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` in Render environment variables.
-3. Never commit `.env` or expose R2/MongoDB credentials in frontend or mobile code.
+### 4. Appwrite Storage (Persistent File Storage)
+1. Create a private bucket (e.g. `repopulse-files`) in Appwrite Storage.
+2. Create a server API key with **Storage** scopes (`files.read`, `files.write`).
+3. Configure `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, `APPWRITE_API_KEY`, and `APPWRITE_BUCKET_ID` in Render (and local `.env`).
+4. Never commit `.env` or expose the Appwrite API key in frontend or mobile code.

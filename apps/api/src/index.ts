@@ -17,6 +17,12 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { loadEnv } from './env';
 import {
+  deleteFromAppwrite,
+  getAppwriteFileBuffer,
+  isAppwriteConfigured,
+  uploadToAppwrite,
+} from './appwrite';
+import {
   parsePagination,
   projectCreateSchema,
   projectUpdateSchema,
@@ -102,17 +108,19 @@ const allowedExtensions = new Set([
   '.png', '.jpg', '.jpeg', '.webp',
 ]);
 
-const storage = multer.diskStorage({
-  destination: (req, _file, cb) => {
-    const dir = path.join(uploadsRoot, String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, ''));
-    fs.mkdirSync(dir, { recursive: true });
-    cb(null, dir);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${crypto.randomUUID()}${ext}`);
-  },
-});
+const storage = isAppwriteConfigured || env.nodeEnv === 'production'
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (req, _file, cb) => {
+        const dir = path.join(uploadsRoot, String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, ''));
+        fs.mkdirSync(dir, { recursive: true });
+        cb(null, dir);
+      },
+      filename: (_req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        cb(null, `${crypto.randomUUID()}${ext}`);
+      },
+    });
 
 const upload = multer({
   storage,
@@ -500,10 +508,16 @@ app.delete('/api/projects/:id', auth, async (req, res) => {
 });
 
 app.post('/api/projects/:id/files', auth, upload.array('files', 10), async (req, res) => {
+  if (env.nodeEnv === 'production' && !isAppwriteConfigured) {
+    res.status(503).json({
+      message: 'Appwrite Storage is not configured in production.',
+    });
+    return;
+  }
   const project = await Project.findById(req.params.id);
   const files = (req.files as Express.Multer.File[]) || [];
   if (!project) {
-    files.forEach((f) => fs.rmSync(f.path, { force: true }));
+    files.forEach((f) => { if (f.path) fs.rmSync(f.path, { force: true }); });
     res.status(404).json({ message: 'Project not found' });
     return;
   }
@@ -512,19 +526,25 @@ app.post('/api/projects/:id/files', auth, upload.array('files', 10), async (req,
     return;
   }
   const actor = (req as AuthRequest).user?.name || 'Member';
-  const added = files.map((f) => {
+  const added = [];
+  for (const f of files) {
     const baseName = path.basename(f.originalname);
     const prevVersions = project.outputFiles.filter((x) => x.originalName === baseName);
-    return {
+    let storedName = f.filename;
+    if (isAppwriteConfigured && f.buffer) {
+      const appwriteId = await uploadToAppwrite(f.buffer, baseName);
+      storedName = `appwrite:${appwriteId}`;
+    }
+    added.push({
       originalName: baseName,
-      storedName: f.filename,
+      storedName,
       mimeType: f.mimetype || 'application/octet-stream',
       size: f.size,
       version: prevVersions.length + 1,
       uploadedBy: actor,
       uploadedAt: new Date(),
-    };
-  });
+    });
+  }
   project.outputFiles.push(...added);
   project.updatedBy = actor;
   await project.save();
@@ -543,6 +563,22 @@ app.get('/api/projects/:id/files/:fileId/download', auth, async (req, res) => {
   const file = project?.outputFiles.id(String(req.params.fileId));
   if (!project || !file) {
     res.status(404).json({ message: 'File not found' });
+    return;
+  }
+  if (file.storedName.startsWith('appwrite:')) {
+    if (!isAppwriteConfigured) {
+      res.status(503).json({ message: 'Appwrite Storage is not configured.' });
+      return;
+    }
+    const appwriteId = file.storedName.slice('appwrite:'.length);
+    const isPreview = req.query.preview === '1';
+    const buffer = await getAppwriteFileBuffer(appwriteId, isPreview);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `${isPreview ? 'inline' : 'attachment'}; filename="${file.originalName.replace(/"/g, '')}"`
+    );
+    res.send(buffer);
     return;
   }
   const safeDir = path.join(uploadsRoot, String(project._id));
@@ -570,10 +606,14 @@ app.delete('/api/projects/:id/files/:fileId', auth, async (req, res) => {
     res.status(404).json({ message: 'File not found' });
     return;
   }
-  const safeDir = path.join(uploadsRoot, String(project._id));
-  const fullPath = path.resolve(safeDir, path.basename(file.storedName));
-  if (fullPath.startsWith(safeDir)) {
-    fs.rmSync(fullPath, { force: true });
+  if (file.storedName.startsWith('appwrite:')) {
+    await deleteFromAppwrite(file.storedName.slice('appwrite:'.length));
+  } else {
+    const safeDir = path.join(uploadsRoot, String(project._id));
+    const fullPath = path.resolve(safeDir, path.basename(file.storedName));
+    if (fullPath.startsWith(safeDir)) {
+      fs.rmSync(fullPath, { force: true });
+    }
   }
   const actor = (req as AuthRequest).user?.name || 'Member';
   const removedName = file.originalName;
