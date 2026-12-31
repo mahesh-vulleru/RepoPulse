@@ -3,7 +3,7 @@ services:
     name: repopulse-api
     runtime: node
     plan: free
-    buildCommand: npm install && npm --workspace apps/api run build
+    buildCommand: npm ci && npm --workspace apps/api run build
     startCommand: npm --workspace apps/api run start
     healthCheckPath: /api/health
     envVars:
