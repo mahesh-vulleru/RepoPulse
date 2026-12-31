@@ -2,6 +2,9 @@
   "name": "repopulse",
   "private": true,
   "version": "1.0.0",
+  "engines": {
+    "node": "22.x"
+  },
   "workspaces": [
     "apps/web",
     "apps/api",
@@ -19,7 +22,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
-    "typescript": "^5.7.3"
+    "typescript": "5.7.3"
   },
   "dependencies": {
     "node-appwrite": "^33.1.1"
