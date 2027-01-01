@@ -29,9 +29,28 @@ function App() {
   useEffect(() => { if (token) refresh(); }, [token, refresh]);
   useEffect(() => {
     if (!token) return;
-    const socket = io(SOCKET_URL, { auth: { token } });
-    socket.on('workspace:updated', () => { void refresh(); });
-    return () => { socket.disconnect(); };
+    const socket = io(SOCKET_URL, {
+      auth: { token },
+      transports: ['polling', 'websocket'],
+      withCredentials: true,
+      reconnection: true,
+      reconnectionAttempts: 10,
+    });
+    const onConnect = () => console.log('Socket connected:', socket.id);
+    const onConnectError = (err: Error) => console.warn('Socket connection error:', err.message);
+    const onDisconnect = (reason: string) => console.log('Socket disconnected:', reason);
+    const onWorkspaceUpdated = () => { void refresh(); };
+    socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
+    socket.on('disconnect', onDisconnect);
+    socket.on('workspace:updated', onWorkspaceUpdated);
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
+      socket.off('disconnect', onDisconnect);
+      socket.off('workspace:updated', onWorkspaceUpdated);
+      socket.disconnect();
+    };
   }, [token, refresh]);
   const showToast = (m: string) => { setToast(m); window.setTimeout(() => setToast(''), 3200); };
   const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => { e.preventDefault(); setAuthError(''); const fd = new FormData(e.currentTarget); try { const data = await request('/auth/' + authMode, { method: 'POST', body: JSON.stringify({ name: fd.get('name'), email: fd.get('email'), password: fd.get('password') }) }); localStorage.setItem('rp_token', data.token); localStorage.setItem('rp_user', JSON.stringify(data.user)); setUser(data.user); setToken(data.token); } catch (err) { setAuthError((err as Error).message); } };

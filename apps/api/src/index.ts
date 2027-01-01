@@ -41,7 +41,10 @@ const corsOptions: cors.CorsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
 };
-const io = new Server(server, { cors: corsOptions });
+const io = new Server(server, {
+  cors: corsOptions,
+  transports: ['polling', 'websocket'],
+});
 
 io.use((socket, next) => {
   const token =
@@ -58,6 +61,14 @@ io.use((socket, next) => {
   } catch {
     next(new Error('Session expired. Sign in again.'));
   }
+});
+
+io.on('connection', (socket) => {
+  const userName = socket.data.user?.name || 'Unknown';
+  console.log(`Socket connected: ${socket.id} (${userName})`);
+  socket.on('disconnect', (reason) => {
+    console.log(`Socket disconnected: ${socket.id} (${reason})`);
+  });
 });
 
 const emitUpdate = (
