@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { io } from 'socket.io-client';
-import { Activity as ActivityIcon, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, Code2, Download, ExternalLink, FileText, FolderKanban, Github, LayoutDashboard, ListChecks, LogOut, Menu, MoreHorizontal, Pencil, Plus, Search, Settings, Settings2, ShieldCheck, Sparkles, Trash2, Upload, Users, X } from 'lucide-react';
+import { Activity as ActivityIcon, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, Code2, Download, ExternalLink, Eye, EyeOff, FileText, FolderKanban, Github, LayoutDashboard, ListChecks, LogOut, Menu, MoreHorizontal, Pencil, Plus, Search, Settings, Settings2, ShieldCheck, Sparkles, Trash2, Upload, Users, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Activity, DashboardStats, MilestoneItem, NotificationItem, Project, ProjectOutputFile, ProjectStatus, TaskItem, TaskStatus, TeamMember } from '@repopulse/shared';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 const SOCKET_URL = API.replace(/\/api\/?$/, '');
 type User = TeamMember;
-type Page = 'Overview' | 'All Projects' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
-const nav = [{ name: 'Overview' as Page, icon: LayoutDashboard }, { name: 'All Projects' as Page, icon: FolderKanban }, { name: 'Team Members' as Page, icon: Users }, { name: 'Tasks & Milestones' as Page, icon: ListChecks }, { name: 'Activities' as Page, icon: ActivityIcon }, { name: 'Calendar' as Page, icon: CalendarDays }, { name: 'Reports' as Page, icon: BarChart3 }, { name: 'Notifications' as Page, icon: Bell }, { name: 'Settings' as Page, icon: Settings }];
+type Page = 'Overview' | 'All Projects' | 'Weekly Team Projects' | 'Weekly Project History' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
+const nav = [{ name: 'Overview' as Page, icon: LayoutDashboard }, { name: 'All Projects' as Page, icon: FolderKanban }, { name: 'Weekly Project History' as Page, icon: Clock3 }, { name: 'Weekly Team Projects' as Page, icon: CalendarDays }, { name: 'Team Members' as Page, icon: Users }, { name: 'Tasks & Milestones' as Page, icon: ListChecks }, { name: 'Activities' as Page, icon: ActivityIcon }, { name: 'Calendar' as Page, icon: CalendarDays }, { name: 'Reports' as Page, icon: BarChart3 }, { name: 'Notifications' as Page, icon: Bell }, { name: 'Settings' as Page, icon: Settings }];
 const statusColors: Record<ProjectStatus,string> = { 'Planning': '#8b9bb3', 'In Progress': '#3679ed', 'Completed': '#1aaa81', 'On Hold': '#ee9a3b' };
 const date = (v: string) => new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const formatBytes = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
@@ -59,7 +59,7 @@ function App() {
     };
   }, [token, refresh]);
   const showToast = (m: string) => { setToast(m); window.setTimeout(() => setToast(''), 3200); };
-  const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => { e.preventDefault(); setAuthError(''); const fd = new FormData(e.currentTarget); try { const data = await request('/auth/' + authMode, { method: 'POST', body: JSON.stringify({ name: fd.get('name'), email: fd.get('email'), password: fd.get('password') }) }); localStorage.setItem('rp_token', data.token); localStorage.setItem('rp_user', JSON.stringify(data.user)); setUser(data.user); setToken(data.token); } catch (err) { setAuthError((err as Error).message); } };
+  const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => { e.preventDefault(); setAuthError(''); const fd = new FormData(e.currentTarget); try { const data = await request('/auth/' + authMode, { method: 'POST', body: JSON.stringify({ name: fd.get('name'), email: fd.get('email'), password: fd.get('password'), ...(authMode === 'register' ? { role: fd.get('role') || 'Member' } : {}) }) }); localStorage.setItem('rp_token', data.token); localStorage.setItem('rp_user', JSON.stringify(data.user)); setUser(data.user); setToken(data.token); } catch (err) { setAuthError((err as Error).message); } };
   const signOut = () => { localStorage.removeItem('rp_token'); localStorage.removeItem('rp_user'); setToken(''); setUser(null); };
   const uploadFiles = async (projectId: string, files: FileList | File[]) => {
     const fd = new FormData();
@@ -131,12 +131,16 @@ function App() {
     <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">Engineering</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">WORKSPACE</div><nav>{nav.map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.name}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><button type="button" className="sidebar-help" style={{width:'100%',textAlign:'left',background:'var(--panel)',cursor:'pointer'}} onClick={() => { setPage('Help Center'); setMobileNav(false); }}><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></button><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
     {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
     <main className="main-area"><header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={21}/></button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{page}</strong></div><div className="topbar-actions"><GlobalSearch onRequest={request} onNavigate={(p: Page) => setPage(p)}/><div className="top-date"><CalendarDays size={15}/>{new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div><button className="icon-button notification" aria-label="Notifications" onClick={() => setPage('Notifications')}><Bell size={18}/>{notifications.some(n => !n.read) && <i/>}</button><div className="top-avatar"><Avatar name={user.name} size="sm"/></div></div></header>
-      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
+      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Weekly Team Projects' && <WeeklyTeamProjectsPage isAdmin={user.role === 'Admin'} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Project History' && <WeeklyProjectHistoryPage isAdmin={user.role === 'Admin'} members={members} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
     </main>{detailsProject && <ProjectDetailsModal project={detailsProject} onClose={() => setDetailsProjectId(null)} onEdit={() => { setEditingProject(detailsProject); setDetailsProjectId(null); setModal('project'); }} onArchive={() => archiveProject(detailsProject._id, !detailsProject.archived)} onDuplicate={() => duplicateProject(detailsProject._id)} onUpload={(files: FileList) => uploadFiles(detailsProject._id, files)} onDownload={(f: ProjectOutputFile, preview?: boolean) => downloadFile(detailsProject._id, f, preview)} onDeleteFile={(fileId: string) => deleteFile(detailsProject._id, fileId)} />}{modal === 'project' && <ProjectModal user={user} project={editingProject} onClose={() => { setEditingProject(null); setModal(null); }} onSave={saveProject}/ >}{modal === 'member' && <MemberModal onClose={() => setModal(null)} onSave={saveMember}/ >}{toast && <div className="toast"><Check size={17}/>{toast}</div>}
   </div>;
 }
 
-function AuthScreen({ mode, onMode, onSubmit, error }: { mode: 'login'|'register'; onMode: (m:'login'|'register')=>void; onSubmit:(e:React.FormEvent<HTMLFormElement>)=>void; error:string }) { return <div className="auth-page"><div className="auth-visual"><div className="auth-brand"><div className="brand-mark"><ActivityIcon size={20}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="auth-visual-copy"><div className="eyebrow"><Sparkles size={14}/> A clearer view of your work</div><h1>Good work happens<br/>when teams are <em>in sync.</em></h1><p>Bring your projects, people, and progress together in one calm, focused workspace.</p><div className="mini-dashboard"><div className="mini-card"><span>Active projects</span><strong>12</strong><div className="mini-bars"><i/><i/><i/><i/><i/><i/></div></div><div className="mini-card mini-progress"><span>Team momentum</span><strong>Looking good <ArrowUpRight size={16}/></strong><div className="progress-track"><i/></div></div></div></div><div className="auth-foot">Made for teams that ship great things <span>✳</span></div></div><div className="auth-form-side"><form className="auth-form" onSubmit={onSubmit}><div className="auth-mobile-brand"><div className="brand-mark"><ActivityIcon size={20}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="auth-heading"><h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{mode === 'login' ? 'Sign in to pick up where your team left off.' : 'Get your team’s project pulse in one place.'}</p></div>{mode === 'register' && <label>Your name<input name="name" placeholder="e.g. Mahesh Vulleru" required minLength={2}/></label>}<label>Work email<input name="email" type="email" placeholder="you@company.com" required autoComplete="email"/></label><label>Password<input name="password" type="password" placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'} required minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></label>{error && <div className="form-error">{error}</div>}<button className="primary-button auth-submit">{mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16}/></button><div className="auth-switch">{mode === 'login' ? 'New to RepoPulse?' : 'Already have an account?'} <button type="button" onClick={() => onMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></div><div className="auth-security"><ShieldCheck size={14}/> Your workspace is private and secure</div></form></div></div>; }
+function AuthScreen({ mode, onMode, onSubmit, error }: { mode: 'login'|'register'; onMode: (m:'login'|'register')=>void; onSubmit:(e:React.FormEvent<HTMLFormElement>)=>void; error:string }) {
+  const [role, setRole] = useState<'Member' | 'Admin'>('Member');
+  const [showPassword, setShowPassword] = useState(false);
+  return <div className="auth-page"><div className="auth-visual"><div className="auth-brand"><div className="brand-mark"><ActivityIcon size={20}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="auth-visual-copy"><div className="eyebrow"><Sparkles size={14}/> A clearer view of your work</div><h1>Good work happens<br/>when teams are <em>in sync.</em></h1><p>Bring your projects, people, and progress together in one calm, focused workspace.</p><div className="mini-dashboard"><div className="mini-card"><span>Active projects</span><strong>12</strong><div className="mini-bars"><i/><i/><i/><i/><i/><i/></div></div><div className="mini-card mini-progress"><span>Team momentum</span><strong>Looking good <ArrowUpRight size={16}/></strong><div className="progress-track"><i/></div></div></div></div><div className="auth-foot">Made for teams that ship great things <span>✳</span></div></div><div className="auth-form-side"><form className="auth-form" onSubmit={onSubmit}><div className="auth-mobile-brand"><div className="brand-mark"><ActivityIcon size={20}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="auth-heading"><h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{mode === 'login' ? 'Sign in to pick up where your team left off.' : 'Get your team’s project pulse in one place.'}</p></div>{mode === 'register' && <label>Your name<input name="name" placeholder="e.g. Mahesh Vulleru" required minLength={2}/></label>}<label>Work email<input name="email" type="email" placeholder="you@company.com" required autoComplete="email"/></label><label>Password<div style={{position:'relative'}}><input name="password" type={showPassword ? 'text' : 'password'} placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'} required minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} style={{paddingRight:40}}/><button type="button" className="icon-button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(v => !v)} style={{position:'absolute',right:4,top:'50%',transform:'translateY(-50%)',width:32,height:32}}>{showPassword ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div></label>{mode === 'register' && <div style={{margin:'14px 0'}}><input type="hidden" name="role" value={role}/><div style={{fontSize:10,fontWeight:600,color:'var(--muted)',marginBottom:6}}>Account role</div><div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>{([{ id:'Member' as const, desc:'Projects, tasks & collaboration.' },{ id:'Admin' as const, desc:'Requires existing admin approval.' }]).map(opt=><button key={opt.id} type="button" onClick={()=>setRole(opt.id)} style={{textAlign:'left',padding:'10px 11px',borderRadius:9,border:`1px solid ${role===opt.id?'var(--accent)':'var(--line)'}`,background:role===opt.id?'var(--accent-soft)':'var(--panel)',color:'var(--ink)',cursor:'pointer'}}><strong style={{fontSize:12,display:'block',color:role===opt.id?'var(--accent)':'var(--ink)'}}>{opt.id}</strong><span style={{fontSize:10,color:'var(--muted)',lineHeight:1.35,display:'block',marginTop:2}}>{opt.desc}</span></button>)}</div>{role==='Admin'&&<div style={{fontSize:10,color:'var(--muted)',marginTop:6}}>Public sign-ups start as Member until promoted by an Admin.</div>}</div>}{error && <div className="form-error">{error}</div>}<button className="primary-button auth-submit">{mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16}/></button><div className="auth-switch">{mode === 'login' ? 'New to RepoPulse?' : 'Already have an account?'} <button type="button" onClick={() => onMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></div><div className="auth-security"><ShieldCheck size={14}/> Your workspace is private and secure</div></form></div></div>;
+}
 
 function Avatar({ name, size = 'md', color }: { name: string; size?: 'sm'|'md'|'lg'; color?: string }) { return <div className={`avatar avatar-${size}`} style={{ background: color || colors[(name.charCodeAt(0) || 0) % colors.length] }}>{initials(name)}</div>; }
 function Status({ status }: { status: ProjectStatus }) { return <span className={`status status-${status.toLowerCase().replaceAll(' ','-')}`}><i/>{status}</span>; }
@@ -678,6 +682,183 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
         <p style={{ fontSize: 12, color: '#64748b', marginTop: 12 }}>Active session: JWT authenticated · Role: <strong>{user.role}</strong></p>
       </section>
     </div>
+  </>;
+}
+function WeeklyTeamProjectsPage({ isAdmin, onRequest, onDetails }: { isAdmin: boolean; onRequest: any; onDetails: (p: Project) => void }) {
+  const toMonday = (d: Date) => { const c = new Date(d); const day = c.getDay(); c.setDate(c.getDate() + (day === 0 ? -6 : 1 - day)); return c.toISOString().slice(0, 10); };
+  const [weekStart, setWeekStart] = useState(() => toMonday(new Date()));
+  const [data, setData] = useState<{ weekStart: string; weekEnd: string; totalProjects: number; groups: { member: TeamMember; count: number; projects: Project[] }[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [memberFilter, setMemberFilter] = useState('All');
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    let active = true; setLoading(true);
+    onRequest(`/projects/weekly?weekStart=${encodeURIComponent(weekStart)}`)
+      .then((d: any) => { if (active) setData(d); })
+      .catch(() => {})
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [weekStart, onRequest]);
+
+  const shiftWeek = (delta: number) => {
+    const d = new Date(weekStart + 'T00:00:00');
+    d.setDate(d.getDate() + delta * 7);
+    setWeekStart(d.toISOString().slice(0, 10));
+  };
+
+  const groups = (data?.groups || []).filter(g => memberFilter === 'All' || g.member._id === memberFilter);
+  return <>
+    <SectionTitle
+      eyebrow="WEEKLY TRACKER"
+      title="Weekly Team Projects"
+      description={data ? `${date(data.weekStart)} – ${date(data.weekEnd)} · ${data.totalProjects} project${data.totalProjects === 1 ? '' : 's'} created` : 'Projects grouped automatically by creator and week.'}
+      action={
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button className="secondary-button" onClick={() => shiftWeek(-1)}>← Prev</button>
+          <button className="secondary-button" onClick={() => setWeekStart(toMonday(new Date()))}>This Week</button>
+          <button className="secondary-button" onClick={() => shiftWeek(1)}>Next →</button>
+          <input type="date" value={weekStart} onChange={e => e.target.value && setWeekStart(toMonday(new Date(e.target.value + 'T00:00:00')))} aria-label="Select week" style={{ height: 34, borderRadius: 8, border: '1px solid var(--line)', padding: '0 8px', fontSize: 12 }}/>
+        </div>
+      }
+    />
+    <div className="project-toolbar" style={{ marginBottom: 16 }}>
+      <div className="search-box"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search weekly projects…"/></div>
+      {isAdmin && data && (
+        <select value={memberFilter} onChange={e => setMemberFilter(e.target.value)} style={{ height: 36, borderRadius: 8, border: '1px solid var(--line)', padding: '0 10px', fontSize: 12 }}>
+          <option value="All">All members</option>
+          {data.groups.map(g => <option key={g.member._id} value={g.member._id}>{g.member.name}</option>)}
+        </select>
+      )}
+    </div>
+    {loading ? <section className="panel" style={{ padding: 24, textAlign: 'center', color: 'var(--muted)' }}>Loading weekly projects…</section> : (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {groups.map(g => {
+          const list = g.projects.filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
+          return (
+            <section className="panel" key={g.member._id}>
+              <div className="panel-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <Avatar name={g.member.name} size="sm" />
+                  <div><h2>{g.member.name}</h2><p>{g.member.role} · {g.count} created this week</p></div>
+                </div>
+                <span className="role-pill role-admin">{g.count}</span>
+              </div>
+              {list.length ? (
+                <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>START DATE</th><th>CREATED</th><th>GITHUB</th><th>STATUS</th></tr></thead><tbody>
+                  {list.map(p => (
+                    <tr key={p._id} onClick={() => onDetails(p)} style={{ cursor: 'pointer' }}>
+                      <td><strong>{p.name}</strong></td>
+                      <td className="date-cell">{date(p.startDate)}</td>
+                      <td className="date-cell">{p.createdAt ? date(p.createdAt) : '—'}</td>
+                      <td onClick={e => e.stopPropagation()}><a className="repo-link" href={p.githubUrl} target="_blank" rel="noreferrer"><Github size={13}/> Open</a></td>
+                      <td><Status status={p.status}/></td>
+                    </tr>
+                  ))}
+                </tbody></table></div>
+              ) : <p style={{ fontSize: 12, color: 'var(--muted)' }}>No projects created this week.</p>}
+            </section>
+          );
+        })}
+      </div>
+    )}
+  </>;
+}
+function WeeklyProjectHistoryPage({ isAdmin, members, onRequest, onDetails }: { isAdmin: boolean; members: TeamMember[]; onRequest: any; onDetails: (p: Project) => void }) {
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [memberFilter, setMemberFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [search, setSearch] = useState('');
+  const [data, setData] = useState<{ year: number; month: number; weeks: any[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true; setLoading(true);
+    onRequest(`/projects/weekly-history?year=${year}&month=${month}`)
+      .then((d: any) => { if (active) setData(d); })
+      .catch(() => {})
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [year, month, onRequest]);
+
+  const shiftMonth = (delta: number) => {
+    const d = new Date(year, month - 1 + delta, 1);
+    setYear(d.getFullYear()); setMonth(d.getMonth() + 1);
+  };
+  const monthLabel = new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const repoOwner = (url: string) => url.match(/github\.com\/([^/]+)/i)?.[1] || '—';
+
+  return <>
+    <SectionTitle
+      eyebrow="CHRONOLOGICAL HISTORY"
+      title="Weekly Project History"
+      description={`Every week in ${monthLabel}, grouped by team member using RepoPulse createdAt dates.`}
+      action={
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button className="secondary-button" onClick={() => shiftMonth(-1)}>← Prev Month</button>
+          <button className="secondary-button" onClick={() => { setYear(now.getFullYear()); setMonth(now.getMonth() + 1); }}>This Month</button>
+          <button className="secondary-button" onClick={() => shiftMonth(1)}>Next Month →</button>
+        </div>
+      }
+    />
+    <div className="project-toolbar" style={{ marginBottom: 16 }}>
+      <div className="search-box"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search project name…"/></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {isAdmin && <select value={memberFilter} onChange={e => setMemberFilter(e.target.value)} style={{ height: 36, borderRadius: 8, border: '1px solid var(--line)', padding: '0 10px', fontSize: 12 }}><option value="All">All members</option>{members.map(m => <option key={m._id} value={m._id}>{m.name}</option>)}</select>}
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ height: 36, borderRadius: 8, border: '1px solid var(--line)', padding: '0 10px', fontSize: 12 }}>{['All','Planning','In Progress','Completed','On Hold'].map(s => <option key={s} value={s}>{s}</option>)}</select>
+      </div>
+    </div>
+    {loading ? <section className="panel" style={{ padding: 24, textAlign: 'center', color: 'var(--muted)' }}>Loading weekly history…</section> : (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {(data?.weeks || []).map(w => (
+          <section className="panel" key={w.weekStart}>
+            <div className="panel-header">
+              <div>
+                <h2>Week {w.weekNumber} · {date(w.weekStart)} – {date(w.weekEnd)}</h2>
+                <p>{w.totalProjects} created · {w.memberCount} active member{w.memberCount === 1 ? '' : 's'} · {w.activeCount} in progress · {w.completedCount} completed</p>
+              </div>
+              <span className="role-pill role-admin">{w.totalProjects}</span>
+            </div>
+            {w.groups.length === 0 ? (
+              <p style={{ fontSize: 12, color: 'var(--muted)' }}>No projects created</p>
+            ) : (
+              w.groups
+                .filter((g: any) => memberFilter === 'All' || g.member._id === memberFilter)
+                .map((g: any) => {
+                  const list = g.projects.filter((p: Project) =>
+                    (statusFilter === 'All' || p.status === statusFilter) &&
+                    p.name.toLowerCase().includes(search.toLowerCase())
+                  );
+                  if (!list.length) return null;
+                  return (
+                    <div key={g.member._id} style={{ borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                        <Avatar name={g.member.name} size="sm" />
+                        <strong style={{ fontSize: 13 }}>{g.member.name}</strong>
+                        <span style={{ fontSize: 11, color: 'var(--muted)' }}>({list.length})</span>
+                      </div>
+                      <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>GITHUB / OWNER</th><th>BRANCH</th><th>START</th><th>CREATED</th><th>STATUS</th></tr></thead><tbody>
+                        {list.map((p: Project) => (
+                          <tr key={p._id} onClick={() => onDetails(p)} style={{ cursor: 'pointer' }}>
+                            <td><strong>{p.name}</strong></td>
+                            <td onClick={e => e.stopPropagation()}><a className="repo-link" href={p.githubUrl} target="_blank" rel="noreferrer"><Github size={13}/> {repoOwner(p.githubUrl)}</a></td>
+                            <td className="date-cell">{p.defaultBranch || 'main'}</td>
+                            <td className="date-cell">{date(p.startDate)}</td>
+                            <td className="date-cell">{p.createdAt ? date(p.createdAt) : '—'}</td>
+                            <td><Status status={p.status}/></td>
+                          </tr>
+                        ))}
+                      </tbody></table></div>
+                    </div>
+                  );
+                })
+            )}
+          </section>
+        ))}
+      </div>
+    )}
   </>;
 }
 function HelpCenterPage({ setPage }: { setPage: (p: Page) => void }) {
