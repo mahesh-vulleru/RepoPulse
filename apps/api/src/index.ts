@@ -402,6 +402,44 @@ app.get('/api/auth/me', auth, async (req, res) => {
   res.json({ user: safeUser(user) });
 });
 
+app.patch('/api/auth/me', auth, async (req, res) => {
+  const input = z
+    .object({
+      name: z.string().trim().min(2).optional(),
+      currentPassword: z.string().optional(),
+      newPassword: z.string().min(8).optional(),
+    })
+    .safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ message: 'Check your name or password (min 8 chars).' });
+    return;
+  }
+  const user = await User.findById((req as AuthRequest).user?.id);
+  if (!user) {
+    res.status(404).json({ message: 'Account not found' });
+    return;
+  }
+  if (input.data.name) user.name = input.data.name;
+  if (input.data.newPassword) {
+    if (!input.data.currentPassword || !(await bcrypt.compare(input.data.currentPassword, user.passwordHash))) {
+      res.status(400).json({ message: 'Current password is incorrect.' });
+      return;
+    }
+    user.passwordHash = await bcrypt.hash(input.data.newPassword, 12);
+  }
+  await user.save();
+  res.json({ user: safeUser(user) });
+});
+
+app.get('/api/settings/status', auth, (_req, res) => {
+  res.json({
+    api: 'connected',
+    mongodb: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    appwrite: isAppwriteConfigured ? 'configured' : 'not_configured',
+    github: process.env.GITHUB_TOKEN?.trim() ? 'configured' : 'not_configured',
+  });
+});
+
 app.get('/api/projects', auth, async (req, res) => {
   const { status, search } = req.query;
   let pagination;
