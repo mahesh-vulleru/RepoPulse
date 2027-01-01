@@ -7,9 +7,9 @@ import type { Activity, DashboardStats, MilestoneItem, NotificationItem, Project
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 const SOCKET_URL = API.replace(/\/api\/?$/, '');
 type User = TeamMember;
-type Page = 'Overview' | 'All Projects' | 'Weekly Team Projects' | 'Weekly Project History' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
-const adminNav = [{ name: 'Overview' as Page, label: 'Admin Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'All Projects', icon: FolderKanban }, { name: 'Weekly Project History' as Page, label: 'Weekly Project History', icon: Clock3 }, { name: 'Weekly Team Projects' as Page, label: 'Weekly Team Projects', icon: CalendarDays }, { name: 'Team Members' as Page, label: 'Team Members', icon: Users }, { name: 'Tasks & Milestones' as Page, label: 'Tasks & Milestones', icon: ListChecks }, { name: 'Activities' as Page, label: 'Activities', icon: ActivityIcon }, { name: 'Calendar' as Page, label: 'Calendar', icon: CalendarDays }, { name: 'Reports' as Page, label: 'Reports', icon: BarChart3 }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'Settings', icon: Settings }];
-const memberNav = [{ name: 'Overview' as Page, label: 'My Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'My Projects', icon: FolderKanban }, { name: 'Weekly Project History' as Page, label: 'My Weekly History', icon: Clock3 }, { name: 'Tasks & Milestones' as Page, label: 'My Tasks', icon: ListChecks }, { name: 'Calendar' as Page, label: 'My Calendar', icon: CalendarDays }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'My Profile', icon: Settings }];
+type Page = 'Overview' | 'All Projects' | 'Team Projects' | 'Weekly Team Projects' | 'Weekly Project History' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
+const adminNav = [{ name: 'Overview' as Page, label: 'Admin Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'All Projects', icon: FolderKanban }, { name: 'Team Projects' as Page, label: 'Team Projects', icon: Users }, { name: 'Weekly Project History' as Page, label: 'Weekly Project History', icon: Clock3 }, { name: 'Weekly Team Projects' as Page, label: 'Weekly Team Projects', icon: CalendarDays }, { name: 'Team Members' as Page, label: 'Team Members', icon: Users }, { name: 'Tasks & Milestones' as Page, label: 'Tasks & Milestones', icon: ListChecks }, { name: 'Activities' as Page, label: 'Activities', icon: ActivityIcon }, { name: 'Calendar' as Page, label: 'Calendar', icon: CalendarDays }, { name: 'Reports' as Page, label: 'Reports', icon: BarChart3 }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'Settings', icon: Settings }];
+const memberNav = [{ name: 'Overview' as Page, label: 'My Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'My Projects', icon: FolderKanban }, { name: 'Team Projects' as Page, label: 'Team Projects', icon: Users }, { name: 'Weekly Project History' as Page, label: 'Team Weekly History', icon: Clock3 }, { name: 'Tasks & Milestones' as Page, label: 'My Tasks', icon: ListChecks }, { name: 'Calendar' as Page, label: 'My Calendar', icon: CalendarDays }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'My Profile', icon: Settings }];
 const statusColors: Record<ProjectStatus,string> = { 'Planning': '#8b9bb3', 'In Progress': '#3679ed', 'Completed': '#1aaa81', 'On Hold': '#ee9a3b' };
 const date = (v: string) => new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const formatBytes = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
@@ -132,7 +132,7 @@ function App() {
     <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">Engineering</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">{user.role === 'Admin' ? 'ADMIN WORKSPACE' : 'MY WORKSPACE'}</div><nav>{(user.role === 'Admin' ? adminNav : memberNav).map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.label}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><button type="button" className="sidebar-help" style={{width:'100%',textAlign:'left',background:'var(--panel)',cursor:'pointer'}} onClick={() => { setPage('Help Center'); setMobileNav(false); }}><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></button><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
     {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
     <main className="main-area"><header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={21}/></button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{page}</strong></div><div className="topbar-actions"><GlobalSearch onRequest={request} onNavigate={(p: Page) => setPage(p)}/><div className="top-date"><CalendarDays size={15}/>{new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div><button className="icon-button notification" aria-label="Notifications" onClick={() => setPage('Notifications')}><Bell size={18}/>{notifications.some(n => !n.read) && <i/>}</button><div className="top-avatar"><Avatar name={user.name} size="sm"/></div></div></header>
-      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Weekly Team Projects' && <WeeklyTeamProjectsPage isAdmin={user.role === 'Admin'} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Project History' && <WeeklyProjectHistoryPage isAdmin={user.role === 'Admin'} members={members} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
+      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Projects' && <TeamProjectsPage projects={projects.filter(p => !p.archived)} members={members} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Team Projects' && <WeeklyTeamProjectsPage isAdmin={user.role === 'Admin'} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Project History' && <WeeklyProjectHistoryPage isAdmin={user.role === 'Admin'} members={members} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
     </main>{detailsProject && <ProjectDetailsModal project={detailsProject} onClose={() => setDetailsProjectId(null)} onEdit={() => { setEditingProject(detailsProject); setDetailsProjectId(null); setModal('project'); }} onArchive={() => archiveProject(detailsProject._id, !detailsProject.archived)} onDuplicate={() => duplicateProject(detailsProject._id)} onUpload={(files: FileList) => uploadFiles(detailsProject._id, files)} onDownload={(f: ProjectOutputFile, preview?: boolean) => downloadFile(detailsProject._id, f, preview)} onDeleteFile={(fileId: string) => deleteFile(detailsProject._id, fileId)} />}{modal === 'project' && <ProjectModal user={user} project={editingProject} onClose={() => { setEditingProject(null); setModal(null); }} onSave={saveProject}/ >}{modal === 'member' && <MemberModal onClose={() => setModal(null)} onSave={saveMember}/ >}{toast && <div className="toast"><Check size={17}/>{toast}</div>}
   </div>;
 }
@@ -171,6 +171,7 @@ function ProjectDetailsModal({ project, onClose, onEdit, onArchive, onDuplicate,
         <span style={{fontSize:12,color:'#64748b'}}>{date(project.startDate)} → {date(project.endDate)}</span>
         <a className="repo-link" href={project.githubUrl} target="_blank" rel="noreferrer"><Github size={14}/> Repository <ExternalLink size={12}/></a>
       </div>
+      {project.localFolderModifiedAt && <div style={{fontSize:12,color:'#64748b'}}>Folder modified: <strong>{new Date(project.localFolderModifiedAt).toLocaleString()}</strong></div>}
       {project.updatedBy && <div style={{fontSize:12,color:'#64748b'}}>Last updated by <strong>{project.updatedBy}</strong></div>}
       <div style={{borderTop:'1px solid #eef2f7',paddingTop:12}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
@@ -685,6 +686,52 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
     </div>
   </>;
 }
+function TeamProjectsPage({ projects, members, onAdd, onDetails }: { projects: Project[]; members: TeamMember[]; onAdd: () => void; onDetails: (p: Project) => void }) {
+  const [search, setSearch] = useState('');
+  const [memberFilter, setMemberFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const memberName = (id?: string) => members.find(m => m._id === id)?.name || '';
+  const visible = useMemo(() => projects.filter(p => {
+    const matchMember = memberFilter === 'All' || p.createdById === memberFilter || (p.assignedMemberIds || []).includes(memberFilter) || p.creator.toLowerCase().includes((memberName(memberFilter) || '').toLowerCase());
+    const matchStatus = statusFilter === 'All' || p.status === statusFilter;
+    const matchSearch = `${p.name} ${p.creator} ${p.description || ''}`.toLowerCase().includes(search.toLowerCase());
+    return matchMember && matchStatus && matchSearch;
+  }), [projects, memberFilter, statusFilter, search, members]);
+  return <>
+    <SectionTitle eyebrow="SHARED WORKSPACE" title="Team Projects" description="View all projects across Mahesh, Purush, and Jagadish." action={<button className="primary-button" onClick={onAdd}><Plus size={17}/> New project</button>} />
+    <div className="project-toolbar" style={{ marginBottom: 16 }}>
+      <div className="search-box"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search team projects…"/></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <select value={memberFilter} onChange={e => setMemberFilter(e.target.value)} style={{ height: 36, borderRadius: 8, border: '1px solid var(--line)', padding: '0 10px', fontSize: 12 }}>
+          <option value="All">All members ({projects.length})</option>
+          {members.map(m => <option key={m._id} value={m._id}>{m.name}</option>)}
+        </select>
+        <div className="filter-tabs">{['All','Planning','In Progress','Completed','On Hold'].map(st => <button key={st} className={statusFilter === st ? 'selected' : ''} onClick={() => setStatusFilter(st)}>{st}</button>)}</div>
+      </div>
+    </div>
+    {visible.length ? (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+        {visible.map(p => (
+          <section className="panel" key={p._id} onClick={() => onDetails(p)} style={{ padding: 16, cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+              <strong style={{ fontSize: 14 }}>{p.name}</strong>
+              <Status status={p.status}/>
+            </div>
+            {p.description && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{p.description}</p>}
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+              <div><strong>Creator:</strong> {p.creator} · <strong>Branch:</strong> {p.defaultBranch || 'main'}</div>
+              <div><strong>Assigned:</strong> {(p.assignedMemberIds || []).map(memberName).filter(Boolean).join(', ') || p.creator}</div>
+              <div><strong>Priority:</strong> {p.priority || 'Medium'} · <strong>Progress:</strong> {p.progress ?? 0}%</div>
+              <div><strong>Start:</strong> {date(p.startDate)} · <strong>End:</strong> {date(p.endDate)}</div>
+              {p.localFolderModifiedAt && <div><strong>Folder modified:</strong> {new Date(p.localFolderModifiedAt).toLocaleString()}</div>}
+            </div>
+            <div onClick={e => e.stopPropagation()}><a className="repo-link" href={p.githubUrl} target="_blank" rel="noreferrer"><Github size={13}/> Open Repository <ExternalLink size={11}/></a></div>
+          </section>
+        ))}
+      </div>
+    ) : <section className="panel"><Empty title="No matching projects" detail="Adjust your member or status filter."/></section>}
+  </>;
+}
 function WeeklyTeamProjectsPage({ isAdmin, onRequest, onDetails }: { isAdmin: boolean; onRequest: any; onDetails: (p: Project) => void }) {
   const toMonday = (d: Date) => { const c = new Date(d); const day = c.getDay(); c.setDate(c.getDate() + (day === 0 ? -6 : 1 - day)); return c.toISOString().slice(0, 10); };
   const [weekStart, setWeekStart] = useState(() => toMonday(new Date()));
@@ -751,7 +798,7 @@ function WeeklyTeamProjectsPage({ isAdmin, onRequest, onDetails }: { isAdmin: bo
                     <tr key={p._id} onClick={() => onDetails(p)} style={{ cursor: 'pointer' }}>
                       <td><strong>{p.name}</strong></td>
                       <td className="date-cell">{date(p.startDate)}</td>
-                      <td className="date-cell">{p.createdAt ? date(p.createdAt) : '—'}</td>
+                      <td className="date-cell">{p.localFolderModifiedAt ? new Date(p.localFolderModifiedAt).toLocaleString() : (p.createdAt ? date(p.createdAt) : '—')}</td>
                       <td onClick={e => e.stopPropagation()}><a className="repo-link" href={p.githubUrl} target="_blank" rel="noreferrer"><Github size={13}/> Open</a></td>
                       <td><Status status={p.status}/></td>
                     </tr>
@@ -847,7 +894,7 @@ function WeeklyProjectHistoryPage({ isAdmin, members, onRequest, onDetails }: { 
                             <td onClick={e => e.stopPropagation()}><a className="repo-link" href={p.githubUrl} target="_blank" rel="noreferrer"><Github size={13}/> {repoOwner(p.githubUrl)}</a></td>
                             <td className="date-cell">{p.defaultBranch || 'main'}</td>
                             <td className="date-cell">{date(p.startDate)}</td>
-                            <td className="date-cell">{p.createdAt ? date(p.createdAt) : '—'}</td>
+                            <td className="date-cell">{p.localFolderModifiedAt ? new Date(p.localFolderModifiedAt).toLocaleString() : (p.createdAt ? date(p.createdAt) : '—')}</td>
                             <td><Status status={p.status}/></td>
                           </tr>
                         ))}
