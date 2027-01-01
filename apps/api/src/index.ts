@@ -178,6 +178,8 @@ const Project = model(
       startDate: { type: Date, required: true },
       endDate: { type: Date, required: true },
       completionDate: { type: Date },
+      localFolderModifiedAt: { type: Date },
+      notes: { type: String, default: '' },
       status: {
         type: String,
         enum: ['Planning', 'In Progress', 'Completed', 'On Hold'],
@@ -461,15 +463,27 @@ app.get('/api/settings/status', auth, (_req, res) => {
 });
 
 app.get('/api/projects/weekly-history', auth, async (req, res) => {
-  const now = new Date();
-  const year = Number(req.query.year) || now.getFullYear();
-  const month = Number(req.query.month) || (now.getMonth() + 1); // 1..12
-  const monthStart = new Date(year, month - 1, 1);
-  const monthEnd = new Date(year, month, 1);
+  const IST_MS = 5.5 * 60 * 60 * 1000;
+  const toIstYmd = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
+  const istStartOfDay = (ymd: string) => new Date(`${ymd}T00:00:00+05:30`);
+
+  const nowIst = toIstYmd(new Date());
+  const year = Number(req.query.year) || Number(nowIst.slice(0, 4));
+  const month = Number(req.query.month) || Number(nowIst.slice(5, 7)); // 1..12
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const monthStart = istStartOfDay(`${year}-${pad(month)}-01`);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const monthEnd = istStartOfDay(`${nextYear}-${pad(nextMonth)}-01`);
+
+  const firstWeekCursor = new Date(monthStart.getTime());
+  const istDay = new Date(firstWeekCursor.getTime() + IST_MS).getUTCDay(); // 0=Sun..6=Sat
+  const diffToMonday = istDay === 0 ? -6 : 1 - istDay;
+  firstWeekCursor.setTime(firstWeekCursor.getTime() + diffToMonday * 86400000);
 
   const authUser = (req as AuthRequest).user!;
   const isAdmin = authUser.role === 'Admin';
-  const filter: any = { createdAt: { $gte: monthStart, $lt: monthEnd } };
+  const filter: any = { createdAt: { $gte: firstWeekCursor, $lt: monthEnd } };
   if (!isAdmin) filter.$or = [{ createdById: authUser.id }, { creator: authUser.name }];
 
   const [projects, users] = await Promise.all([
@@ -478,14 +492,11 @@ app.get('/api/projects/weekly-history', auth, async (req, res) => {
   ]);
 
   const weeks: any[] = [];
-  const cursor = new Date(monthStart);
-  const d = cursor.getDay();
-  cursor.setDate(cursor.getDate() + (d === 0 ? -6 : 1 - d));
+  let cursor = new Date(firstWeekCursor.getTime());
   let weekNumber = 1;
-  while (cursor < monthEnd) {
-    const wStart = new Date(cursor);
-    const wEnd = new Date(cursor);
-    wEnd.setDate(wEnd.getDate() + 7);
+  while (cursor.getTime() < monthEnd.getTime()) {
+    const wStart = new Date(cursor.getTime());
+    const wEnd = new Date(cursor.getTime() + 7 * 86400000);
     const wProjects = projects.filter((p) => {
       const t = new Date(p.createdAt!).getTime();
       return t >= wStart.getTime() && t < wEnd.getTime();
@@ -498,15 +509,15 @@ app.get('/api/projects/weekly-history', auth, async (req, res) => {
       .filter((g) => g.count > 0);
     weeks.push({
       weekNumber,
-      weekStart: wStart.toISOString().slice(0, 10),
-      weekEnd: new Date(wEnd.getTime() - 1).toISOString().slice(0, 10),
+      weekStart: toIstYmd(wStart),
+      weekEnd: toIstYmd(new Date(wEnd.getTime() - 1)),
       totalProjects: wProjects.length,
       memberCount: groups.length,
       activeCount: wProjects.filter((p) => p.status === 'In Progress').length,
       completedCount: wProjects.filter((p) => p.status === 'Completed').length,
       groups,
     });
-    cursor.setDate(cursor.getDate() + 7);
+    cursor = wEnd;
     weekNumber += 1;
   }
   res.json({ year, month, weeks });
@@ -561,26 +572,12 @@ app.get('/api/projects', auth, async (req, res) => {
   }
 
   const filter: any = {};
-  const authUser = (req as AuthRequest).user!;
-  if (authUser.role !== 'Admin') {
-    filter.$or = [
-      { createdById: authUser.id },
-      { creator: authUser.name },
-      { assignedMemberIds: authUser.id },
-    ];
-  }
   if (status && status !== 'All') filter.status = status;
   if (search) {
-    const searchCond = [
+    filter.$or = [
       { name: { $regex: String(search), $options: 'i' } },
       { creator: { $regex: String(search), $options: 'i' } },
     ];
-    if (filter.$or) {
-      filter.$and = [{ $or: filter.$or }, { $or: searchCond }];
-      delete filter.$or;
-    } else {
-      filter.$or = searchCond;
-    }
   }
 
   if (!pagination.enabled) {
@@ -647,6 +644,16 @@ app.patch('/api/projects/:id', auth, async (req, res) => {
     res.status(404).json({ message: 'Project not found' });
     return;
   }
+  const authUser = (req as AuthRequest).user!;
+  const isOwnerOrAssigned =
+    authUser.role === 'Admin' ||
+    existing.createdById === authUser.id ||
+    existing.creator === authUser.name ||
+    (Array.isArray(existing.assignedMemberIds) && existing.assignedMemberIds.includes(authUser.id));
+  if (!isOwnerOrAssigned) {
+    res.status(403).json({ message: 'You can only edit projects you created or are assigned to.' });
+    return;
+  }
   const nextStart = input.data.startDate
     ? Date.parse(input.data.startDate)
     : existing.startDate.getTime();
@@ -675,13 +682,19 @@ app.patch('/api/projects/:id', auth, async (req, res) => {
 });
 
 app.delete('/api/projects/:id', auth, async (req, res) => {
-  const p = await Project.findByIdAndDelete(req.params.id);
-  if (!p) {
+  const existing = await Project.findById(req.params.id);
+  if (!existing) {
     res.status(404).json({ message: 'Project not found' });
     return;
   }
-  const actor = (req as AuthRequest).user?.name || '';
-  await recordActivity(`${p.name} was removed`, actor, 'project');
+  const authUser = (req as AuthRequest).user!;
+  if (authUser.role !== 'Admin' && existing.createdById !== authUser.id && existing.creator !== authUser.name) {
+    res.status(403).json({ message: 'Only an Admin or the project creator can delete this project.' });
+    return;
+  }
+  await existing.deleteOne();
+  const actor = authUser.name || '';
+  await recordActivity(`${existing.name} was removed`, actor, 'project');
   emitUpdate('project', 'deleted', actor);
   res.status(204).end();
 });
