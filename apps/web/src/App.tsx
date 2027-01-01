@@ -26,6 +26,10 @@ function App() {
   const [authMode, setAuthMode] = useState<'login'|'register'>('login'); const [authError, setAuthError] = useState('');
   const request = useCallback(async (path: string, options: RequestInit = {}) => { const response = await fetch(`${API}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } }); if (response.status === 401 && token) { localStorage.removeItem('rp_token'); localStorage.removeItem('rp_user'); setToken(''); setUser(null); throw new Error('Please sign in again.'); } if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || 'Request failed.'); } return response.status === 204 ? null : response.json(); }, [token]);
   const refresh = useCallback(async () => { if (!token) return; setLoading(true); try { const [d, p, m, a, r, t, ms, n] = await Promise.all([request('/dashboard'), request('/projects'), request('/team'), request('/activities'), request('/reports'), request('/tasks'), request('/milestones'), request('/notifications')]); setStats(d.stats); setProjects(Array.isArray(p) ? p : p.items || []); setMembers(m); setActivities(Array.isArray(a) ? a : a.items || []); setReport(r); setTasks(t); setMilestones(ms); setNotifications(n); } catch (e) { showToast((e as Error).message); } finally { setLoading(false); } }, [request, token]);
+  useEffect(() => {
+    const saved = localStorage.getItem('rp_theme') || 'light';
+    document.documentElement.setAttribute('data-theme', saved);
+  }, []);
   useEffect(() => { if (token) refresh(); }, [token, refresh]);
   useEffect(() => {
     if (!token) return;
@@ -529,6 +533,7 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
   const saveAppearance = (next: string) => {
     setTheme(next);
     localStorage.setItem('rp_theme', next);
+    document.documentElement.setAttribute('data-theme', next);
     showToast(`Theme preference set to ${next}.`);
   };
 
