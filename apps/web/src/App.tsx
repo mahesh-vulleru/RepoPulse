@@ -125,7 +125,7 @@ function App() {
     <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">Engineering</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">WORKSPACE</div><nav>{nav.map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.name}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-help"><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></div><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
     {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
     <main className="main-area"><header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={21}/></button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{page}</strong></div><div className="topbar-actions"><div className="top-date"><CalendarDays size={15}/>{new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div><button className="icon-button notification" aria-label="Notifications"><Bell size={18}/><i/></button><div className="top-avatar"><Avatar name={user.name} size="sm"/></div></div></header>
-      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}</div>
+      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}</div>
     </main>{detailsProject && <ProjectDetailsModal project={detailsProject} onClose={() => setDetailsProjectId(null)} onEdit={() => { setEditingProject(detailsProject); setDetailsProjectId(null); setModal('project'); }} onArchive={() => archiveProject(detailsProject._id, !detailsProject.archived)} onDuplicate={() => duplicateProject(detailsProject._id)} onUpload={(files: FileList) => uploadFiles(detailsProject._id, files)} onDownload={(f: ProjectOutputFile, preview?: boolean) => downloadFile(detailsProject._id, f, preview)} onDeleteFile={(fileId: string) => deleteFile(detailsProject._id, fileId)} />}{modal === 'project' && <ProjectModal user={user} project={editingProject} onClose={() => { setEditingProject(null); setModal(null); }} onSave={saveProject}/ >}{modal === 'member' && <MemberModal onClose={() => setModal(null)} onSave={saveMember}/ >}{toast && <div className="toast"><Check size={17}/>{toast}</div>}
   </div>;
 }
@@ -211,38 +211,269 @@ function ProjectModal({ user,project,onClose,onSave }: any) {
   return <Modal title={project ? 'Edit project' : 'Register a project'} subtitle={project ? 'Changes sync live for everyone in the workspace.' : 'Add a project to your workspace and keep everyone in sync.'} onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Project name<input name="name" defaultValue={project?.name || ''} placeholder="e.g. Customer portal" required minLength={2}/></label><label>GitHub repository URL<div className="input-with-icon"><Github size={16}/><input name="githubUrl" type="url" defaultValue={project?.githubUrl || ''} placeholder="https://github.com/org/repository" required/></div></label><label>Default Branch<select value={branchChoice} onChange={e=>setBranchChoice(e.target.value)}><option value="main">main</option><option value="master">master</option><option value="Other">Other</option></select></label>{branchChoice==='Other'&&<label>Custom branch name<input value={customBranch} onChange={e=>setCustomBranch(e.target.value)} placeholder="e.g. develop, staging" required/></label>}<div className="form-row"><label>Project creator<input name="creator" defaultValue={project?.creator || user.name} placeholder="Full name" required/></label><label>Status<select name="status" defaultValue={project?.status || 'Planning'}><option>Planning</option><option>In Progress</option><option>Completed</option><option>On Hold</option></select></label></div><div className="form-row"><label>Start date<input name="startDate" type="date" required defaultValue={project?.startDate ? String(project.startDate).slice(0,10) : new Date().toISOString().slice(0,10)}/></label><label>End date<input name="endDate" type="date" required defaultValue={project?.endDate ? String(project.endDate).slice(0,10) : ''}/></label></div><label>Output Files (optional)<input type="file" multiple accept=".zip,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp" onChange={e=>setSelectedFiles(Array.from(e.target.files || []))}/>{selectedFiles.length>0&&<small style={{color:'#64748b'}}>{selectedFiles.length} file{selectedFiles.length===1?'':'s'} selected</small>}</label>{error&&<div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy?'Saving…':<><Plus size={16}/> {project ? 'Save changes' : 'Register project'}</>}</button></div></form></Modal>;
 }
 function MemberModal({ onClose,onSave }: any) { const [error,setError]=useState('');const [busy,setBusy]=useState(false);const submit=async(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();setError('');setBusy(true);const f=new FormData(e.currentTarget);try{await onSave({name:f.get('name'),email:f.get('email'),password:f.get('password'),role:f.get('role')});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};return <Modal title="Add a team member" subtitle="Invite someone to join your RepoPulse workspace." onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Full name<input name="name" placeholder="e.g. Alex Morgan" required minLength={2}/></label><label>Work email<input name="email" type="email" placeholder="alex@company.com" required/></label><label>Temporary password<input name="password" type="password" minLength={8} placeholder="At least 8 characters" required/></label><label>Workspace role<select name="role"><option>Member</option><option>Admin</option></select></label><p className="modal-hint"><ShieldCheck size={14}/> They can sign in with this email and password.</p>{error&&<div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy?'Adding…':<><Plus size={16}/> Add member</>}</button></div></form></Modal>; }
-function TasksPage({ projects, tasks, milestones, onRequest, onRefresh, showToast }: { projects: Project[]; tasks: TaskItem[]; milestones: MilestoneItem[]; onRequest: any; onRefresh: () => Promise<void>; showToast: (m: string) => void }) {
+function TasksPage({ projects, members, tasks, milestones, onRequest, onRefresh, showToast }: { projects: Project[]; members: TeamMember[]; tasks: TaskItem[]; milestones: MilestoneItem[]; onRequest: any; onRefresh: () => Promise<void>; showToast: (m: string) => void }) {
+  const [view, setView] = useState<'list' | 'kanban' | 'table'>('list');
   const [projectId, setProjectId] = useState(projects[0]?._id || '');
+  const [assignee, setAssignee] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [taskTitle, setTaskTitle] = useState('');
+  const [search, setSearch] = useState('');
+  const [filterStatus, setFilterStatus] = useState('All');
+  const [filterProject, setFilterProject] = useState('All');
   const [msTitle, setMsTitle] = useState('');
   const [msDue, setMsDue] = useState(new Date().toISOString().slice(0, 10));
+  const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
   useEffect(() => { if (!projectId && projects[0]?._id) setProjectId(projects[0]._id); }, [projects, projectId]);
-  const addTask = async (e: React.FormEvent) => { e.preventDefault(); if (!projectId || !taskTitle.trim()) return; try { await onRequest('/tasks', { method: 'POST', body: JSON.stringify({ projectId, title: taskTitle.trim() }) }); setTaskTitle(''); showToast('Task added.'); await onRefresh(); } catch (err) { showToast((err as Error).message); } };
-  const cycleTask = async (t: TaskItem) => { const next: TaskStatus = t.status === 'Pending' ? 'In Progress' : t.status === 'In Progress' ? 'Completed' : 'Pending'; await onRequest(`/tasks/${t._id}`, { method: 'PATCH', body: JSON.stringify({ status: next }) }); await onRefresh(); };
-  const addMs = async (e: React.FormEvent) => { e.preventDefault(); if (!projectId || !msTitle.trim()) return; try { await onRequest('/milestones', { method: 'POST', body: JSON.stringify({ projectId, title: msTitle.trim(), dueDate: msDue }) }); setMsTitle(''); showToast('Milestone added.'); await onRefresh(); } catch (err) { showToast((err as Error).message); } };
+
+  const now = Date.now();
+  const isOverdue = (d?: string, st?: string) => Boolean(d && st !== 'Completed' && new Date(d).getTime() < now);
+  const projectName = (id: string) => projects.find(p => p._id === id)?.name || 'Project';
+
+  const filteredTasks = useMemo(() => tasks.filter(t =>
+    (filterStatus === 'All' || (filterStatus === 'Overdue' ? isOverdue(t.dueDate, t.status) : t.status === filterStatus)) &&
+    (filterProject === 'All' || t.projectId === filterProject) &&
+    t.title.toLowerCase().includes(search.toLowerCase())
+  ), [tasks, filterStatus, filterProject, search]);
+
+  const addTask = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!projectId || !taskTitle.trim()) return;
+    try { await onRequest('/tasks', { method: 'POST', body: JSON.stringify({ projectId, title: taskTitle.trim(), assignee: assignee || undefined, dueDate: dueDate || undefined }) }); setTaskTitle(''); setDueDate(''); showToast('Task added.'); await onRefresh(); } catch (err) { showToast((err as Error).message); }
+  };
+  const cycleTask = async (t: TaskItem) => {
+    const next: TaskStatus = t.status === 'Pending' ? 'In Progress' : t.status === 'In Progress' ? 'Completed' : 'Pending';
+    await onRequest(`/tasks/${t._id}`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+    showToast(`Task moved to ${next}.`); await onRefresh();
+  };
+  const deleteTask = async (t: TaskItem) => {
+    if (!window.confirm(`Delete task "${t.title}"?`)) return;
+    await onRequest(`/tasks/${t._id}`, { method: 'DELETE' });
+    setSelectedTask(null); showToast('Task deleted.'); await onRefresh();
+  };
+  const addMs = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!projectId || !msTitle.trim()) return;
+    try { await onRequest('/milestones', { method: 'POST', body: JSON.stringify({ projectId, title: msTitle.trim(), dueDate: msDue }) }); setMsTitle(''); showToast('Milestone added.'); await onRefresh(); } catch (err) { showToast((err as Error).message); }
+  };
   const toggleMs = async (m: MilestoneItem) => { await onRequest(`/milestones/${m._id}`, { method: 'PATCH', body: JSON.stringify({ completed: !m.completed }) }); await onRefresh(); };
-  return <><SectionTitle eyebrow="EXECUTION" title="Tasks & Milestones" description="Track development tasks and milestones across your projects."/>
+  const deleteMs = async (m: MilestoneItem) => {
+    if (!window.confirm(`Delete milestone "${m.title}"?`)) return;
+    await onRequest(`/milestones/${m._id}`, { method: 'DELETE' }); showToast('Milestone deleted.'); await onRefresh();
+  };
+
+  const pendingCount = tasks.filter(t => t.status === 'Pending').length;
+  const inProgressCount = tasks.filter(t => t.status === 'In Progress').length;
+  const completedCount = tasks.filter(t => t.status === 'Completed').length;
+  const overdueCount = tasks.filter(t => isOverdue(t.dueDate, t.status)).length;
+  const summary = [
+    { label: 'Total Tasks', value: tasks.length, tone: 'blue', icon: ListChecks },
+    { label: 'Pending', value: pendingCount, tone: 'orange', icon: Clock3 },
+    { label: 'In Progress', value: inProgressCount, tone: 'violet', icon: ActivityIcon },
+    { label: 'Completed', value: completedCount, tone: 'green', icon: Check },
+    { label: 'Overdue', value: overdueCount, tone: 'orange', icon: Bell },
+    { label: 'Milestones', value: milestones.length, tone: 'blue', icon: FolderKanban },
+  ];
+
+  return <>
+    <SectionTitle eyebrow="EXECUTION" title="Tasks & Milestones" description="Manage project tasks, assignees, deadlines, and key delivery milestones." />
+    <div className="stats-grid" style={{ marginBottom: 18 }}>
+      {summary.map(s => <div className="stat-card" key={s.label}><div className="stat-top"><span>{s.label}</span><div className={`stat-icon ${s.tone}`}><s.icon size={16}/></div></div><div className="stat-value" style={{ fontSize: 22 }}>{s.value}</div></div>)}
+    </div>
+
+    <div className="project-toolbar" style={{ marginBottom: 14 }}>
+      <div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search tasks…"/></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select value={filterProject} onChange={e => setFilterProject(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}><option value="All">All projects</option>{projects.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}</select>
+        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}>{['All','Pending','In Progress','Completed','Overdue'].map(st => <option key={st} value={st}>{st}</option>)}</select>
+        <div className="filter-tabs">{(['list','kanban','table'] as const).map(v => <button key={v} className={view === v ? 'selected' : ''} onClick={() => setView(v)} style={{ textTransform: 'capitalize' }}>{v}</button>)}</div>
+      </div>
+    </div>
+
     <div className="dashboard-grid">
-      <section className="panel"><div className="panel-header"><div><h2>Tasks ({tasks.length})</h2><p>Click status to cycle Pending → In Progress → Completed</p></div></div>
-        <form onSubmit={addTask} style={{display:'flex',gap:8,marginBottom:12}}><select value={projectId} onChange={e=>setProjectId(e.target.value)} style={{maxWidth:160}}>{projects.map(p=><option key={p._id} value={p._id}>{p.name}</option>)}</select><input value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} placeholder="New task title…" style={{flex:1}}/><button className="primary-button small-button" type="submit"><Plus size={14}/> Add</button></form>
-        {tasks.length ? tasks.map(t=><div key={t._id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderBottom:'1px solid #f1f5f9'}}><div><strong style={{fontSize:13}}>{t.title}</strong><div style={{fontSize:11,color:'#64748b'}}>{projects.find(p=>p._id===t.projectId)?.name || 'Project'}</div></div><div style={{display:'flex',gap:6,alignItems:'center'}}><button className="secondary-button" style={{padding:'4px 8px',fontSize:11}} onClick={()=>cycleTask(t)}>{t.status}</button><button className="icon-button" onClick={async()=>{await onRequest(`/tasks/${t._id}`,{method:'DELETE'});await onRefresh();}}><Trash2 size={14}/></button></div></div>) : <Empty title="No tasks yet" detail="Add a task above to start tracking progress."/>}
+      <section className="panel" style={{ gridColumn: view === 'kanban' ? '1 / -1' : undefined }}>
+        <div className="panel-header"><div><h2>Tasks ({filteredTasks.length})</h2><p>Click a task to inspect details or cycle status</p></div></div>
+        <form onSubmit={addTask} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+          <select value={projectId} onChange={e => setProjectId(e.target.value)} style={{ minWidth: 140, padding: '7px 9px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}>{projects.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}</select>
+          <input value={taskTitle} onChange={e => setTaskTitle(e.target.value)} placeholder="New task title…" style={{ flex: 1, minWidth: 160, padding: '7px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}/>
+          <select value={assignee} onChange={e => setAssignee(e.target.value)} style={{ minWidth: 120, padding: '7px 9px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}><option value="">Unassigned</option>{members.map(m => <option key={m._id} value={m.name}>{m.name}</option>)}</select>
+          <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}/>
+          <button className="primary-button small-button" type="submit"><Plus size={14}/> Add task</button>
+        </form>
+
+        {view === 'kanban' ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            {(['Pending', 'In Progress', 'Completed'] as TaskStatus[]).map(col => (
+              <div key={col} style={{ background: '#f8fafc', border: '1px solid #e5eaf1', borderRadius: 10, padding: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: '#334155' }}>{col} ({filteredTasks.filter(t => t.status === col).length})</div>
+                {filteredTasks.filter(t => t.status === col).map(t => (
+                  <div key={t._id} onClick={() => setSelectedTask(t)} style={{ background: '#fff', border: '1px solid #e5eaf1', borderRadius: 8, padding: 10, marginBottom: 8, cursor: 'pointer' }}>
+                    <strong style={{ fontSize: 13 }}>{t.title}</strong>
+                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{projectName(t.projectId)}{t.assignee ? ` · ${t.assignee}` : ''}</div>
+                    {t.dueDate && <div style={{ fontSize: 11, color: isOverdue(t.dueDate, t.status) ? '#dc2626' : '#64748b', marginTop: 2 }}>Due {date(t.dueDate)}</div>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : view === 'table' ? (
+          <div className="table-wrap"><table><thead><tr><th>TASK</th><th>PROJECT</th><th>ASSIGNEE</th><th>DUE DATE</th><th>STATUS</th><th></th></tr></thead><tbody>
+            {filteredTasks.map(t => <tr key={t._id} onClick={() => setSelectedTask(t)} style={{ cursor: 'pointer' }}><td><strong>{t.title}</strong></td><td>{projectName(t.projectId)}</td><td>{t.assignee || 'Unassigned'}</td><td style={{ color: isOverdue(t.dueDate, t.status) ? '#dc2626' : undefined }}>{t.dueDate ? date(t.dueDate) : '—'}</td><td onClick={e => e.stopPropagation()}><button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => cycleTask(t)}>{t.status}</button></td><td onClick={e => e.stopPropagation()}><button className="icon-button" onClick={() => deleteTask(t)}><Trash2 size={14}/></button></td></tr>)}
+          </tbody></table></div>
+        ) : filteredTasks.length ? filteredTasks.map(t => (
+          <div key={t._id} onClick={() => setSelectedTask(t)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}>
+            <div><strong style={{ fontSize: 13 }}>{t.title}</strong><div style={{ fontSize: 11, color: isOverdue(t.dueDate, t.status) ? '#dc2626' : '#64748b' }}>{projectName(t.projectId)}{t.assignee ? ` · ${t.assignee}` : ''}{t.dueDate ? ` · Due ${date(t.dueDate)}` : ''}</div></div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} onClick={e => e.stopPropagation()}>
+              <button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => cycleTask(t)}>{t.status}</button>
+              <button className="icon-button" onClick={() => deleteTask(t)}><Trash2 size={14}/></button>
+            </div>
+          </div>
+        )) : <Empty title="No matching tasks" detail="Add a task above or adjust your filters."/>}
       </section>
-      <section className="panel"><div className="panel-header"><div><h2>Milestones ({milestones.length})</h2><p>Key delivery checkpoints</p></div></div>
-        <form onSubmit={addMs} style={{display:'flex',gap:8,marginBottom:12}}><input value={msTitle} onChange={e=>setMsTitle(e.target.value)} placeholder="Milestone title…" style={{flex:1}}/><input type="date" value={msDue} onChange={e=>setMsDue(e.target.value)}/><button className="primary-button small-button" type="submit"><Plus size={14}/> Add</button></form>
-        {milestones.length ? milestones.map(m=><div key={m._id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderBottom:'1px solid #f1f5f9'}}><div><strong style={{fontSize:13,textDecoration:m.completed?'line-through':'none'}}>{m.title}</strong><div style={{fontSize:11,color:'#64748b'}}>{date(m.dueDate)}</div></div><button className="secondary-button" style={{padding:'4px 8px',fontSize:11}} onClick={()=>toggleMs(m)}>{m.completed?'Completed':'Mark done'}</button></div>) : <Empty title="No milestones yet" detail="Add a milestone to track delivery dates."/>}
+
+      <section className="panel">
+        <div className="panel-header"><div><h2>Milestones ({milestones.length})</h2><p>Key project delivery checkpoints</p></div></div>
+        <form onSubmit={addMs} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          <input value={msTitle} onChange={e => setMsTitle(e.target.value)} placeholder="Milestone title…" style={{ flex: 1, minWidth: 140, padding: '7px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}/>
+          <input type="date" value={msDue} onChange={e => setMsDue(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}/>
+          <button className="primary-button small-button" type="submit"><Plus size={14}/> Add</button>
+        </form>
+        {milestones.length ? milestones.map(m => {
+          const overdue = !m.completed && new Date(m.dueDate).getTime() < now;
+          return <div key={m._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 0', borderBottom: '1px solid #f1f5f9' }}>
+            <div><strong style={{ fontSize: 13, textDecoration: m.completed ? 'line-through' : 'none' }}>{m.title}</strong><div style={{ fontSize: 11, color: overdue ? '#dc2626' : '#64748b' }}>{projectName(m.projectId)} · {date(m.dueDate)}{overdue ? ' · Overdue' : ''}</div></div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => toggleMs(m)}>{m.completed ? 'Done' : 'Complete'}</button>
+              <button className="icon-button" onClick={() => deleteMs(m)}><Trash2 size={14}/></button>
+            </div>
+          </div>;
+        }) : <Empty title="No milestones yet" detail="Add a milestone to track delivery dates."/>}
       </section>
     </div>
+
+    {selectedTask && (
+      <Modal title={selectedTask.title} subtitle={`Project: ${projectName(selectedTask.projectId)}`} onClose={() => setSelectedTask(null)}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+          <div><strong>Status:</strong> {selectedTask.status}</div>
+          <div><strong>Assignee:</strong> {selectedTask.assignee || 'Unassigned'}</div>
+          <div><strong>Due Date:</strong> {selectedTask.dueDate ? date(selectedTask.dueDate) : 'Not set'}</div>
+          <div><strong>Created By:</strong> {selectedTask.createdBy}</div>
+          <div className="modal-actions">
+            <button type="button" className="secondary-button" onClick={() => deleteTask(selectedTask)}><Trash2 size={14}/> Delete</button>
+            <button type="button" className="primary-button" onClick={async () => { await cycleTask(selectedTask); setSelectedTask(null); }}>Advance status</button>
+          </div>
+        </div>
+      </Modal>
+    )}
   </>;
 }
-function CalendarPage({ projects }: { projects: Project[] }) {
-  const sorted = [...projects].sort((a, b) => new Date(a.endDate).getTime() - new Date(b.endDate).getTime());
-  const now = Date.now();
-  return <><SectionTitle eyebrow="DEADLINES" title="Calendar" description="Upcoming and overdue project deadlines."/>
-    <section className="panel">{sorted.length ? sorted.map(p => {
-      const days = Math.ceil((new Date(p.endDate).getTime() - now) / 86400000);
-      const label = p.status === 'Completed' ? 'Completed' : days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? 'Due today' : `${days}d remaining`;
-      return <div key={p._id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'12px 0',borderBottom:'1px solid #f1f5f9'}}><div><strong style={{fontSize:13}}>{p.name}</strong><div style={{fontSize:11,color:'#64748b'}}>{p.creator} · Due {date(p.endDate)}</div></div><span style={{fontSize:12,fontWeight:600,color:days<0&&p.status!=='Completed'?'#dc2626':'#2563EB'}}>{label}</span></div>;
-    }) : <Empty title="No deadlines yet" detail="Projects with target dates will appear here."/>}</section>
+function CalendarPage({ projects, tasks, milestones }: { projects: Project[]; tasks: TaskItem[]; milestones: MilestoneItem[] }) {
+  const [view, setView] = useState<'month' | 'week' | 'day'>('month');
+  const [cursor, setCursor] = useState(() => new Date());
+  const [filter, setFilter] = useState('All');
+  const [selected, setSelected] = useState<any>(null);
+
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+
+  const allEvents = useMemo(() => {
+    const list: { id: string; title: string; kind: 'Project' | 'Task' | 'Milestone'; date: string; status: string; owner: string; color: string; overdue: boolean }[] = [];
+    projects.filter(p => !p.archived).forEach(p => {
+      const end = String(p.endDate).slice(0, 10);
+      list.push({ id: `p-end-${p._id}`, title: `${p.name} (Due)`, kind: 'Project', date: end, status: p.status, owner: p.creator, color: '#2563EB', overdue: p.status !== 'Completed' && end < todayStr });
+      if (p.startDate) list.push({ id: `p-start-${p._id}`, title: `${p.name} (Start)`, kind: 'Project', date: String(p.startDate).slice(0, 10), status: p.status, owner: p.creator, color: '#64748b', overdue: false });
+    });
+    tasks.forEach(t => {
+      if (!t.dueDate) return;
+      const d = String(t.dueDate).slice(0, 10);
+      list.push({ id: `t-${t._id}`, title: t.title, kind: 'Task', date: d, status: t.status, owner: t.assignee || t.createdBy, color: '#7c3aed', overdue: t.status !== 'Completed' && d < todayStr });
+    });
+    milestones.forEach(m => {
+      const d = String(m.dueDate).slice(0, 10);
+      list.push({ id: `m-${m._id}`, title: m.title, kind: 'Milestone', date: d, status: m.completed ? 'Completed' : 'Pending', owner: m.createdBy, color: '#059669', overdue: !m.completed && d < todayStr });
+    });
+    return list.sort((a, b) => a.date.localeCompare(b.date));
+  }, [projects, tasks, milestones, todayStr]);
+
+  const filtered = useMemo(() => allEvents.filter(e =>
+    filter === 'All' ? true :
+    filter === 'Projects' ? e.kind === 'Project' :
+    filter === 'Tasks' ? e.kind === 'Task' :
+    filter === 'Milestones' ? e.kind === 'Milestone' :
+    filter === 'Overdue' ? e.overdue :
+    filter === 'Completed' ? e.status === 'Completed' :
+    e.date >= todayStr && e.status !== 'Completed'
+  ), [allEvents, filter, todayStr]);
+
+  const step = (dir: number) => {
+    const d = new Date(cursor);
+    if (view === 'month') d.setMonth(d.getMonth() + dir);
+    else if (view === 'week') d.setDate(d.getDate() + dir * 7);
+    else d.setDate(d.getDate() + dir);
+    setCursor(d);
+  };
+
+  const monthLabel = cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const visibleDays = useMemo(() => {
+    if (view === 'day') return [cursor.toISOString().slice(0, 10)];
+    if (view === 'week') {
+      const start = new Date(cursor); start.setDate(cursor.getDate() - cursor.getDay());
+      return Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d.toISOString().slice(0, 10); });
+    }
+    const y = cursor.getFullYear(), m = cursor.getMonth();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    return Array.from({ length: daysInMonth }, (_, i) => new Date(y, m, i + 1).toISOString().slice(0, 10));
+  }, [cursor, view]);
+
+  const upcoming = allEvents.filter(e => e.date >= todayStr && e.status !== 'Completed').slice(0, 5);
+  const overdueList = allEvents.filter(e => e.overdue).slice(0, 5);
+  const todayList = allEvents.filter(e => e.date === todayStr);
+
+  return <>
+    <SectionTitle eyebrow="DEADLINES & SCHEDULE" title="Calendar" description="Track project deadlines, tasks, and milestones in one shared schedule." action={
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button className="secondary-button" onClick={() => setCursor(new Date())}>Today</button>
+        <button className="secondary-button" onClick={() => step(-1)}>←</button>
+        <button className="secondary-button" onClick={() => step(1)}>→</button>
+        {(['month','week','day'] as const).map(v => <button key={v} className={view === v ? 'primary-button small-button' : 'secondary-button'} onClick={() => setView(v)} style={{ textTransform: 'capitalize' }}>{v}</button>)}
+      </div>
+    }/>
+
+    <div className="filter-tabs" style={{ marginBottom: 14 }}>
+      {['All','Projects','Tasks','Milestones','Upcoming','Overdue','Completed'].map(f => <button key={f} className={filter === f ? 'selected' : ''} onClick={() => setFilter(f)}>{f}</button>)}
+    </div>
+
+    <div className="dashboard-grid">
+      <section className="panel">
+        <div className="panel-header"><div><h2>{monthLabel}</h2><p>{filtered.length} matching events</p></div></div>
+        <div style={{ display: 'grid', gridTemplateColumns: view === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
+          {visibleDays.map(day => {
+            const evs = filtered.filter(e => e.date === day);
+            const isToday = day === todayStr;
+            return <div key={day} style={{ minHeight: view === 'day' ? 120 : 72, border: `1px solid ${isToday ? '#2563EB' : '#e5eaf1'}`, borderRadius: 8, padding: 6, background: isToday ? '#eff6ff' : '#fff' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: isToday ? '#2563EB' : '#475569', marginBottom: 4 }}>{day.slice(8)}</div>
+              {evs.slice(0, view === 'day' ? 10 : 3).map(ev => (
+                <div key={ev.id} onClick={() => setSelected(ev)} style={{ fontSize: 10, padding: '2px 4px', borderRadius: 4, marginBottom: 2, background: ev.overdue ? '#fee2e2' : '#eff6ff', color: ev.overdue ? '#b91c1c' : ev.color, cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.title}</div>
+              ))}
+              {view !== 'day' && evs.length > 3 && <div style={{ fontSize: 10, color: '#64748b' }}>+{evs.length - 3} more</div>}
+            </div>;
+          })}
+        </div>
+      </section>
+
+      <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div><h3 style={{ fontSize: 13, marginBottom: 6 }}>Today ({todayList.length})</h3>{todayList.length ? todayList.map(e => <div key={e.id} style={{ fontSize: 12, padding: '4px 0' }}>{e.title}</div>) : <p style={{ fontSize: 12, color: '#94a3b8' }}>No events today.</p>}</div>
+        <div><h3 style={{ fontSize: 13, marginBottom: 6 }}>Overdue ({overdueList.length})</h3>{overdueList.length ? overdueList.map(e => <div key={e.id} style={{ fontSize: 12, padding: '4px 0', color: '#dc2626' }}>{e.title} · {e.date}</div>) : <p style={{ fontSize: 12, color: '#94a3b8' }}>No overdue items.</p>}</div>
+        <div><h3 style={{ fontSize: 13, marginBottom: 6 }}>Upcoming ({upcoming.length})</h3>{upcoming.length ? upcoming.map(e => <div key={e.id} style={{ fontSize: 12, padding: '4px 0' }}>{e.title} · <span style={{ color: '#64748b' }}>{e.date}</span></div>) : <p style={{ fontSize: 12, color: '#94a3b8' }}>No upcoming deadlines.</p>}</div>
+      </section>
+    </div>
+
+    {selected && (
+      <Modal title={selected.title} subtitle={`${selected.kind} · ${selected.date}`} onClose={() => setSelected(null)}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+          <div><strong>Owner / Assignee:</strong> {selected.owner}</div>
+          <div><strong>Status:</strong> {selected.status}{selected.overdue ? ' (Overdue)' : ''}</div>
+          <div className="modal-actions"><button className="primary-button small-button" onClick={() => setSelected(null)}>Close</button></div>
+        </div>
+      </Modal>
+    )}
   </>;
 }
 function NotificationsPage({ notifications, onRequest, onRefresh }: { notifications: NotificationItem[]; onRequest: any; onRefresh: () => Promise<void> }) {
