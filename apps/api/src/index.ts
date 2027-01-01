@@ -129,7 +129,7 @@ const allowedExtensions = new Set([
   '.png', '.jpg', '.jpeg', '.webp',
 ]);
 
-const storage = isAppwriteConfigured || env.nodeEnv === 'production'
+const storage = isAppwriteConfigured() || env.nodeEnv === 'production'
   ? multer.memoryStorage()
   : multer.diskStorage({
       destination: (req, _file, cb) => {
@@ -162,6 +162,8 @@ const Project = model(
     {
       name: { type: String, required: true },
       creator: { type: String, required: true },
+      createdById: { type: String, index: true },
+      assignedMemberIds: { type: [String], default: [], index: true },
       updatedBy: String,
       githubUrl: { type: String, required: true },
       defaultBranch: { type: String, default: 'main' },
@@ -378,6 +380,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       name: z.string().trim().min(2),
       email: z.string().email(),
       password: z.string().min(8),
+      role: z.enum(['Admin', 'Member']).optional(),
     })
     .safeParse(req.body);
   if (!input.success) {
@@ -452,8 +455,98 @@ app.get('/api/settings/status', auth, (_req, res) => {
   res.json({
     api: 'connected',
     mongodb: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-    appwrite: isAppwriteConfigured ? 'configured' : 'not_configured',
+    appwrite: isAppwriteConfigured() ? 'configured' : 'not_configured',
     github: process.env.GITHUB_TOKEN?.trim() ? 'configured' : 'not_configured',
+  });
+});
+
+app.get('/api/projects/weekly-history', auth, async (req, res) => {
+  const now = new Date();
+  const year = Number(req.query.year) || now.getFullYear();
+  const month = Number(req.query.month) || (now.getMonth() + 1); // 1..12
+  const monthStart = new Date(year, month - 1, 1);
+  const monthEnd = new Date(year, month, 1);
+
+  const authUser = (req as AuthRequest).user!;
+  const isAdmin = authUser.role === 'Admin';
+  const filter: any = { createdAt: { $gte: monthStart, $lt: monthEnd } };
+  if (!isAdmin) filter.$or = [{ createdById: authUser.id }, { creator: authUser.name }];
+
+  const [projects, users] = await Promise.all([
+    Project.find(filter).sort({ createdAt: 1 }),
+    isAdmin ? User.find().sort({ name: 1 }) : User.find({ _id: authUser.id }),
+  ]);
+
+  const weeks: any[] = [];
+  const cursor = new Date(monthStart);
+  const d = cursor.getDay();
+  cursor.setDate(cursor.getDate() + (d === 0 ? -6 : 1 - d));
+  let weekNumber = 1;
+  while (cursor < monthEnd) {
+    const wStart = new Date(cursor);
+    const wEnd = new Date(cursor);
+    wEnd.setDate(wEnd.getDate() + 7);
+    const wProjects = projects.filter((p) => {
+      const t = new Date(p.createdAt!).getTime();
+      return t >= wStart.getTime() && t < wEnd.getTime();
+    });
+    const groups = users
+      .map((u) => {
+        const mp = wProjects.filter((p) => p.createdById === String(u._id) || (!p.createdById && p.creator === u.name));
+        return { member: safeUser(u), count: mp.length, projects: mp };
+      })
+      .filter((g) => g.count > 0);
+    weeks.push({
+      weekNumber,
+      weekStart: wStart.toISOString().slice(0, 10),
+      weekEnd: new Date(wEnd.getTime() - 1).toISOString().slice(0, 10),
+      totalProjects: wProjects.length,
+      memberCount: groups.length,
+      activeCount: wProjects.filter((p) => p.status === 'In Progress').length,
+      completedCount: wProjects.filter((p) => p.status === 'Completed').length,
+      groups,
+    });
+    cursor.setDate(cursor.getDate() + 7);
+    weekNumber += 1;
+  }
+  res.json({ year, month, weeks });
+});
+
+app.get('/api/projects/weekly', auth, async (req, res) => {
+  const rawDate = typeof req.query.weekStart === 'string' && !Number.isNaN(Date.parse(req.query.weekStart))
+    ? new Date(req.query.weekStart)
+    : new Date();
+  const day = rawDate.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const weekStart = new Date(rawDate);
+  weekStart.setHours(0, 0, 0, 0);
+  weekStart.setDate(weekStart.getDate() + diffToMonday);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 7);
+
+  const authUser = (req as AuthRequest).user!;
+  const isAdmin = authUser.role === 'Admin';
+  const filter: any = { createdAt: { $gte: weekStart, $lt: weekEnd } };
+  if (!isAdmin) {
+    filter.$or = [{ createdById: authUser.id }, { creator: authUser.name }];
+  }
+  const [projects, users] = await Promise.all([
+    Project.find(filter).sort({ createdAt: -1 }),
+    isAdmin ? User.find().sort({ name: 1 }) : User.find({ _id: authUser.id }),
+  ]);
+
+  const groups = users.map((u) => {
+    const memberProjects = projects.filter(
+      (p) => p.createdById === String(u._id) || (!p.createdById && p.creator === u.name)
+    );
+    return { member: safeUser(u), count: memberProjects.length, projects: memberProjects };
+  });
+
+  res.json({
+    weekStart: weekStart.toISOString().slice(0, 10),
+    weekEnd: new Date(weekEnd.getTime() - 1).toISOString().slice(0, 10),
+    totalProjects: projects.length,
+    groups,
   });
 });
 
@@ -468,12 +561,26 @@ app.get('/api/projects', auth, async (req, res) => {
   }
 
   const filter: any = {};
+  const authUser = (req as AuthRequest).user!;
+  if (authUser.role !== 'Admin') {
+    filter.$or = [
+      { createdById: authUser.id },
+      { creator: authUser.name },
+      { assignedMemberIds: authUser.id },
+    ];
+  }
   if (status && status !== 'All') filter.status = status;
   if (search) {
-    filter.$or = [
+    const searchCond = [
       { name: { $regex: String(search), $options: 'i' } },
       { creator: { $regex: String(search), $options: 'i' } },
     ];
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, { $or: searchCond }];
+      delete filter.$or;
+    } else {
+      filter.$or = searchCond;
+    }
   }
 
   if (!pagination.enabled) {
@@ -511,9 +618,12 @@ app.post('/api/projects', auth, async (req, res) => {
     res.status(409).json({ message: 'A project with this GitHub repository URL already exists.' });
     return;
   }
-  const actor = (req as AuthRequest).user?.name || input.data.creator;
+  const authUser = (req as AuthRequest).user;
+  const actor = authUser?.name || input.data.creator;
   const p = await Project.create({
     ...input.data,
+    creator: actor,
+    createdById: authUser?.id,
     githubUrl: normalizedUrl,
     updatedBy: actor,
     completionDate: input.data.status === 'Completed' ? new Date() : undefined,
@@ -577,7 +687,7 @@ app.delete('/api/projects/:id', auth, async (req, res) => {
 });
 
 app.post('/api/projects/:id/files', auth, upload.array('files', 10), async (req, res) => {
-  if (env.nodeEnv === 'production' && !isAppwriteConfigured) {
+  if (env.nodeEnv === 'production' && !isAppwriteConfigured()) {
     res.status(503).json({
       message: 'Appwrite Storage is not configured in production.',
     });
@@ -600,7 +710,7 @@ app.post('/api/projects/:id/files', auth, upload.array('files', 10), async (req,
     const baseName = path.basename(f.originalname);
     const prevVersions = project.outputFiles.filter((x) => x.originalName === baseName);
     let storedName = f.filename;
-    if (isAppwriteConfigured && f.buffer) {
+    if (isAppwriteConfigured() && f.buffer) {
       const appwriteId = await uploadToAppwrite(f.buffer, baseName);
       storedName = `appwrite:${appwriteId}`;
     }
@@ -635,7 +745,7 @@ app.get('/api/projects/:id/files/:fileId/download', auth, async (req, res) => {
     return;
   }
   if (file.storedName.startsWith('appwrite:')) {
-    if (!isAppwriteConfigured) {
+    if (!isAppwriteConfigured()) {
       res.status(503).json({ message: 'Appwrite Storage is not configured.' });
       return;
     }
@@ -724,6 +834,28 @@ app.post('/api/projects/:id/duplicate', auth, async (req, res) => {
   await recordActivity(`duplicated ${src.name}`, actor, 'project');
   emitUpdate('project', 'created', actor);
   res.status(201).json(copy);
+});
+
+app.patch('/api/projects/:id/assign', auth, admin, async (req, res) => {
+  const input = z.object({ assignedMemberIds: z.array(z.string().min(1)) }).safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ message: 'Invalid assignment list.' });
+    return;
+  }
+  const p = await Project.findByIdAndUpdate(
+    req.params.id,
+    { assignedMemberIds: Array.from(new Set(input.data.assignedMemberIds)), updatedBy: (req as AuthRequest).user?.name || '' },
+    { new: true }
+  );
+  if (!p) {
+    res.status(404).json({ message: 'Project not found' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || '';
+  await recordActivity(`updated assignments for ${p.name}`, actor, 'project');
+  await createNotification('Project assignment updated', `${actor} updated assignments for ${p.name}`, 'project', String(p._id));
+  emitUpdate('project', 'updated', actor);
+  res.json(p);
 });
 
 app.patch('/api/projects/:id/archive', auth, async (req, res) => {
@@ -823,7 +955,7 @@ app.delete('/api/tasks/:id', auth, async (req, res) => {
 });
 
 app.post('/api/tasks/:id/files', auth, upload.array('files', 10), async (req, res) => {
-  if (env.nodeEnv === 'production' && !isAppwriteConfigured) {
+  if (env.nodeEnv === 'production' && !isAppwriteConfigured()) {
     res.status(503).json({ message: 'Appwrite Storage is not configured in production.' });
     return;
   }
@@ -845,7 +977,7 @@ app.post('/api/tasks/:id/files', auth, upload.array('files', 10), async (req, re
     for (const f of files) {
       const baseName = path.basename(f.originalname);
       let storedName = f.filename;
-      if (isAppwriteConfigured && f.buffer) {
+      if (isAppwriteConfigured() && f.buffer) {
         const appwriteId = await uploadToAppwrite(f.buffer, baseName);
         uploadedIds.push(appwriteId);
         storedName = `appwrite:${appwriteId}`;
@@ -881,7 +1013,7 @@ app.get('/api/tasks/:id/files/:fileId/download', auth, async (req, res) => {
     return;
   }
   if (file.storedName.startsWith('appwrite:')) {
-    if (!isAppwriteConfigured) {
+    if (!isAppwriteConfigured()) {
       res.status(503).json({ message: 'Appwrite Storage is not configured.' });
       return;
     }

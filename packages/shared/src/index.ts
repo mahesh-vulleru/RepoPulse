@@ -16,6 +16,8 @@ export interface Project {
   _id: string;
   name: string;
   creator: string;
+  createdById?: string;
+  assignedMemberIds?: string[];
   updatedBy?: string;
   githubUrl: string;
   defaultBranch?: string;
