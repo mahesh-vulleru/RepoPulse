@@ -42,6 +42,7 @@ export interface TaskItem {
   status: TaskStatus;
   dueDate?: string;
   createdBy: string;
+  attachments?: ProjectOutputFile[];
   createdAt?: string;
 }
 

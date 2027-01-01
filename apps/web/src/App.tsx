@@ -7,7 +7,7 @@ import type { Activity, DashboardStats, MilestoneItem, NotificationItem, Project
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 const SOCKET_URL = API.replace(/\/api\/?$/, '');
 type User = TeamMember;
-type Page = 'Overview' | 'All Projects' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings';
+type Page = 'Overview' | 'All Projects' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
 const nav = [{ name: 'Overview' as Page, icon: LayoutDashboard }, { name: 'All Projects' as Page, icon: FolderKanban }, { name: 'Team Members' as Page, icon: Users }, { name: 'Tasks & Milestones' as Page, icon: ListChecks }, { name: 'Activities' as Page, icon: ActivityIcon }, { name: 'Calendar' as Page, icon: CalendarDays }, { name: 'Reports' as Page, icon: BarChart3 }, { name: 'Notifications' as Page, icon: Bell }, { name: 'Settings' as Page, icon: Settings }];
 const statusColors: Record<ProjectStatus,string> = { 'Planning': '#8b9bb3', 'In Progress': '#3679ed', 'Completed': '#1aaa81', 'On Hold': '#ee9a3b' };
 const date = (v: string) => new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -38,7 +38,9 @@ function App() {
       transports: ['polling', 'websocket'],
       withCredentials: true,
       reconnection: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: 5,
+      reconnectionDelay: 2000,
+      reconnectionDelayMax: 15000,
     });
     const onConnect = () => console.log('Socket connected:', socket.id);
     const onConnectError = (err: Error) => console.warn('Socket connection error:', err.message);
@@ -126,10 +128,10 @@ function App() {
   const detailsProject = useMemo(() => projects.find(p => p._id === detailsProjectId) || null, [projects, detailsProjectId]);
   if (!token || !user) return <AuthScreen mode={authMode} onMode={setAuthMode} onSubmit={handleAuth} error={authError} />;
   return <div className="app-shell">
-    <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">Engineering</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">WORKSPACE</div><nav>{nav.map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.name}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-help"><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></div><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
+    <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">Engineering</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">WORKSPACE</div><nav>{nav.map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.name}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><button type="button" className="sidebar-help" style={{width:'100%',textAlign:'left',background:'var(--panel)',cursor:'pointer'}} onClick={() => { setPage('Help Center'); setMobileNav(false); }}><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></button><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
     {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
-    <main className="main-area"><header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={21}/></button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{page}</strong></div><div className="topbar-actions"><div className="top-date"><CalendarDays size={15}/>{new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div><button className="icon-button notification" aria-label="Notifications"><Bell size={18}/><i/></button><div className="top-avatar"><Avatar name={user.name} size="sm"/></div></div></header>
-      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}</div>
+    <main className="main-area"><header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={21}/></button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{page}</strong></div><div className="topbar-actions"><GlobalSearch onRequest={request} onNavigate={(p: Page) => setPage(p)}/><div className="top-date"><CalendarDays size={15}/>{new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div><button className="icon-button notification" aria-label="Notifications" onClick={() => setPage('Notifications')}><Bell size={18}/>{notifications.some(n => !n.read) && <i/>}</button><div className="top-avatar"><Avatar name={user.name} size="sm"/></div></div></header>
+      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
     </main>{detailsProject && <ProjectDetailsModal project={detailsProject} onClose={() => setDetailsProjectId(null)} onEdit={() => { setEditingProject(detailsProject); setDetailsProjectId(null); setModal('project'); }} onArchive={() => archiveProject(detailsProject._id, !detailsProject.archived)} onDuplicate={() => duplicateProject(detailsProject._id)} onUpload={(files: FileList) => uploadFiles(detailsProject._id, files)} onDownload={(f: ProjectOutputFile, preview?: boolean) => downloadFile(detailsProject._id, f, preview)} onDeleteFile={(fileId: string) => deleteFile(detailsProject._id, fileId)} />}{modal === 'project' && <ProjectModal user={user} project={editingProject} onClose={() => { setEditingProject(null); setModal(null); }} onSave={saveProject}/ >}{modal === 'member' && <MemberModal onClose={() => setModal(null)} onSave={saveMember}/ >}{toast && <div className="toast"><Check size={17}/>{toast}</div>}
   </div>;
 }
@@ -140,7 +142,8 @@ function Avatar({ name, size = 'md', color }: { name: string; size?: 'sm'|'md'|'
 function Status({ status }: { status: ProjectStatus }) { return <span className={`status status-${status.toLowerCase().replaceAll(' ','-')}`}><i/>{status}</span>; }
 function SectionTitle({ eyebrow, title, description, action }: { eyebrow:string; title:string; description?:string; action?:React.ReactNode }) { return <div className="section-title"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>; }
 function StatCard({ label, value, icon: Icon, tone, change, note }: any) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><div className={`stat-icon ${tone}`}><Icon size={18}/></div></div><div className="stat-value">{value}</div><div className="stat-foot"><span className="stat-change"><ArrowUpRight size={13}/>{change}</span><span>{note}</span></div></div>; }
-function Overview({ userName, stats, projects, activities, loading, setPage, onAdd }: { userName:string; stats:DashboardStats; projects:Project[]; activities:Activity[]; loading:boolean; setPage:(p:Page)=>void; onAdd:()=>void }) { const statDefs = [{label:'Total projects',value:stats.totalProjects,icon:FolderKanban,tone:'blue',change:'Live count',note:'across workspace'},{label:'In progress',value:stats.inProgress,icon:ActivityIcon,tone:'violet',change:'Active now',note:'moving forward'},{label:'Completed',value:stats.completed,icon:Check,tone:'green',change:'Shipped',note:'nice work, team'},{label:'Team members',value:stats.teamMembers,icon:Users,tone:'orange',change:'On the team',note:'building together'}]; const chart = [{day:'Mon',value:2},{day:'Tue',value:4},{day:'Wed',value:3},{day:'Thu',value:6},{day:'Fri',value:5},{day:'Sat',value:8},{day:'Sun',value:6}]; return <><SectionTitle eyebrow="MONDAY, LET’S MAKE IT COUNT" title={`Good morning, ${userName.split(' ')[0]} 👋`} description="Here’s the pulse of your workspace today." action={<button className="primary-button" onClick={onAdd}><Plus size={17}/> New project</button>}/><div className="stats-grid">{statDefs.map(s=><StatCard key={s.label} {...s}/>)}</div><div className="dashboard-grid"><section className="panel project-panel"><div className="panel-header"><div><h2>Recent projects</h2><p>A quick look at what’s moving</p></div><button className="text-button" onClick={()=>setPage('All Projects')}>View all <ArrowRight size={15}/></button></div>{loading ? <div className="empty-inline">Loading projects…</div> : projects.length ? <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>OWNER</th><th>STATUS</th><th>END DATE</th></tr></thead><tbody>{projects.slice(0,5).map(p=><tr key={p._id}><td><div className="project-name-cell"><div className="project-symbol"><Code2 size={16}/></div><div><strong>{p.name}</strong><small><Github size={12}/>{p.githubUrl.replace(/^https?:\/\/(www\.)?github.com\//,'')} · {p.defaultBranch || 'main'}</small></div></div></td><td><div className="owner-cell"><Avatar name={p.creator} size="sm"/><span>{p.creator}</span></div></td><td><Status status={p.status}/></td><td className="date-cell">{date(p.endDate)}</td></tr>)}</tbody></table></div> : <Empty title="No projects yet" detail="Register your first project to get the pulse going." action={<button className="primary-button small-button" onClick={onAdd}><Plus size={15}/> Add a project</button>}/>}</section><section className="panel activity-panel"><div className="panel-header"><div><h2>Recent activity</h2><p>The latest workspace updates</p></div><button className="icon-button" onClick={()=>setPage('Activities')} aria-label="View activities"><MoreHorizontal size={20}/></button></div>{activities.length ? <div className="activity-list compact">{activities.slice(0,5).map(a=><ActivityRow key={a._id} item={a}/>)}</div> : <Empty title="It’s quiet here" detail="New project updates will show up here."/>}<button className="activity-link" onClick={()=>setPage('Activities')}>See all activity <ArrowRight size={14}/></button></section></div><div className="dashboard-grid bottom-grid"><section className="panel chart-panel"><div className="panel-header"><div><h2>Weekly momentum</h2><p>Project updates across the workspace</p></div><button className="select-like">This week <ChevronDown size={14}/></button></div><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart} barSize={23}><CartesianGrid vertical={false} stroke="#eef2f7" strokeDasharray="3 4"/><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill:'#94a3b8',fontSize:11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fill:'#94a3b8',fontSize:11 }} width={25}/><Tooltip cursor={{fill:'#f7faff'}} contentStyle={{border:'1px solid #e7edf5',borderRadius:10,fontSize:12}}/><Bar dataKey="value" fill="#4384f5" radius={[6,6,2,2]}/></BarChart></ResponsiveContainer></div></section><section className="panel focus-panel"><div className="panel-header"><div><h2>Workspace focus</h2><p>Projects by current status</p></div><Settings2 size={17} className="muted-icon"/></div><div className="focus-content"><div className="donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={[{name:'In Progress',value:stats.inProgress || 1},{name:'Completed',value:stats.completed || 1},{name:'Planning',value:Math.max(stats.totalProjects-stats.inProgress-stats.completed,1)}]} innerRadius={42} outerRadius={57} dataKey="value" stroke="none" paddingAngle={4}><Cell fill="#4384f5"/><Cell fill="#28b58c"/><Cell fill="#dbe6f4"/></Pie></PieChart></ResponsiveContainer><div className="donut-center"><strong>{stats.totalProjects}</strong><small>projects</small></div></div><div className="legend"><span><i className="blue-dot"/>In progress <strong>{stats.inProgress}</strong></span><span><i className="green-dot"/>Completed <strong>{stats.completed}</strong></span><span><i className="gray-dot"/>Other <strong>{Math.max(0,stats.totalProjects-stats.inProgress-stats.completed)}</strong></span></div></div><div className="focus-note"><Sparkles size={15}/>Keep the momentum going. Great work, team!</div></section></div></>; }
+function Overview({ userName, stats, projects, activities, loading, setPage, onAdd }: { userName:string; stats:DashboardStats; projects:Project[]; activities:Activity[]; loading:boolean; setPage:(p:Page)=>void; onAdd:()=>void }) { const statDefs = [{label:'Total projects',value:stats.totalProjects,icon:FolderKanban,tone:'blue',change:'Live count',note:'across workspace'},{label:'In progress',value:stats.inProgress,icon:ActivityIcon,tone:'violet',change:'Active now',note:'moving forward'},{label:'Completed',value:stats.completed,icon:Check,tone:'green',change:'Shipped',note:'nice work, team'},{label:'Team members',value:stats.teamMembers,icon:Users,tone:'orange',change:'On the team',note:'building together'}]; const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const chart = days.map((day, idx) => ({ day, value: activities.filter(a => new Date(a.createdAt).getDay() === idx).length })); return <><SectionTitle eyebrow="MONDAY, LET’S MAKE IT COUNT" title={`Good morning, ${userName.split(' ')[0]} 👋`} description="Here’s the pulse of your workspace today." action={<button className="primary-button" onClick={onAdd}><Plus size={17}/> New project</button>}/><div className="stats-grid">{statDefs.map(s=><StatCard key={s.label} {...s}/>)}</div><div className="dashboard-grid"><section className="panel project-panel"><div className="panel-header"><div><h2>Recent projects</h2><p>A quick look at what’s moving</p></div><button className="text-button" onClick={()=>setPage('All Projects')}>View all <ArrowRight size={15}/></button></div>{loading ? <div className="empty-inline">Loading projects…</div> : projects.length ? <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>OWNER</th><th>STATUS</th><th>END DATE</th></tr></thead><tbody>{projects.slice(0,5).map(p=><tr key={p._id}><td><div className="project-name-cell"><div className="project-symbol"><Code2 size={16}/></div><div><strong>{p.name}</strong><small><Github size={12}/>{p.githubUrl.replace(/^https?:\/\/(www\.)?github.com\//,'')} · {p.defaultBranch || 'main'}</small></div></div></td><td><div className="owner-cell"><Avatar name={p.creator} size="sm"/><span>{p.creator}</span></div></td><td><Status status={p.status}/></td><td className="date-cell">{date(p.endDate)}</td></tr>)}</tbody></table></div> : <Empty title="No projects yet" detail="Register your first project to get the pulse going." action={<button className="primary-button small-button" onClick={onAdd}><Plus size={15}/> Add a project</button>}/>}</section><section className="panel activity-panel"><div className="panel-header"><div><h2>Recent activity</h2><p>The latest workspace updates</p></div><button className="icon-button" onClick={()=>setPage('Activities')} aria-label="View activities"><MoreHorizontal size={20}/></button></div>{activities.length ? <div className="activity-list compact">{activities.slice(0,5).map(a=><ActivityRow key={a._id} item={a}/>)}</div> : <Empty title="It’s quiet here" detail="New project updates will show up here."/>}<button className="activity-link" onClick={()=>setPage('Activities')}>See all activity <ArrowRight size={14}/></button></section></div><div className="dashboard-grid bottom-grid"><section className="panel chart-panel"><div className="panel-header"><div><h2>Weekly momentum</h2><p>Project updates across the workspace</p></div><button className="select-like">This week <ChevronDown size={14}/></button></div><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart} barSize={23}><CartesianGrid vertical={false} stroke="#eef2f7" strokeDasharray="3 4"/><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill:'#94a3b8',fontSize:11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fill:'#94a3b8',fontSize:11 }} width={25}/><Tooltip cursor={{fill:'#f7faff'}} contentStyle={{border:'1px solid #e7edf5',borderRadius:10,fontSize:12}}/><Bar dataKey="value" fill="#4384f5" radius={[6,6,2,2]}/></BarChart></ResponsiveContainer></div></section><section className="panel focus-panel"><div className="panel-header"><div><h2>Workspace focus</h2><p>Projects by current status</p></div><Settings2 size={17} className="muted-icon"/></div><div className="focus-content"><div className="donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={[{name:'In Progress',value:stats.inProgress || 1},{name:'Completed',value:stats.completed || 1},{name:'Planning',value:Math.max(stats.totalProjects-stats.inProgress-stats.completed,1)}]} innerRadius={42} outerRadius={57} dataKey="value" stroke="none" paddingAngle={4}><Cell fill="#4384f5"/><Cell fill="#28b58c"/><Cell fill="#dbe6f4"/></Pie></PieChart></ResponsiveContainer><div className="donut-center"><strong>{stats.totalProjects}</strong><small>projects</small></div></div><div className="legend"><span><i className="blue-dot"/>In progress <strong>{stats.inProgress}</strong></span><span><i className="green-dot"/>Completed <strong>{stats.completed}</strong></span><span><i className="gray-dot"/>Other <strong>{Math.max(0,stats.totalProjects-stats.inProgress-stats.completed)}</strong></span></div></div><div className="focus-note"><Sparkles size={15}/>Keep the momentum going. Great work, team!</div></section></div></>; }
 function Empty({ title, detail, action }: { title:string; detail:string; action?:React.ReactNode }) { return <div className="empty-state"><div className="empty-icon"><FolderKanban size={19}/></div><strong>{title}</strong><p>{detail}</p>{action}</div>; }
 function Projects({ projects, search, setSearch, filter, setFilter, onAdd, onDetails, onEdit, onDelete }: any) { return <><SectionTitle eyebrow="YOUR WORKSPACE" title="All projects" description="Everything your team is building, all in one place." action={<button className="primary-button" onClick={onAdd}><Plus size={17}/> New project</button>}/><div className="project-toolbar"><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search projects or owners…"/></div><div className="filter-tabs">{['All','Planning','In Progress','Completed','On Hold','Archived'].map(s=><button key={s} className={filter===s?'selected':''} onClick={()=>setFilter(s)}>{s}{s==='All'&&<span>{projects.length}</span>}</button>)}</div></div><section className="panel all-projects-panel">{projects.length ? <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>OWNER</th><th>STATUS</th><th>START DATE</th><th>END DATE</th><th>REPOSITORY</th><th>BRANCH</th><th>ACTIONS</th></tr></thead><tbody>{projects.map((p:Project)=><tr key={p._id} onClick={()=>onDetails(p)} style={{cursor:'pointer'}}><td><div className="project-name-cell"><div className="project-symbol"><Code2 size={16}/></div><div><strong>{p.name}</strong><small>{p.updatedBy ? `Updated by ${p.updatedBy}` : `Added ${p.createdAt ? date(p.createdAt) : 'recently'}`}</small></div></div></td><td><div className="owner-cell"><Avatar name={p.creator} size="sm"/><span>{p.creator}</span></div></td><td><Status status={p.status}/></td><td className="date-cell">{date(p.startDate)}</td><td className="date-cell">{date(p.endDate)}</td><td onClick={e=>e.stopPropagation()}><a className="repo-link" href={p.githubUrl} target="_blank" rel="noreferrer"><Github size={14}/> Open <ExternalLink size={12}/></a></td><td className="date-cell">{p.defaultBranch || 'main'}</td><td onClick={e=>e.stopPropagation()}><div style={{display:'flex',gap:4}}><button className="icon-button" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={()=>onEdit(p)}><Pencil size={15}/></button><button className="icon-button row-menu" title={`Delete ${p.name}`} aria-label={`Delete ${p.name}`} onClick={()=>onDelete(p._id)}><Trash2 size={15}/></button></div></td></tr>)}</tbody></table></div> : <Empty title={search || filter!=='All' ? 'No matching projects' : 'No projects yet'} detail={search || filter!=='All' ? 'Try changing your search or status filter.' : 'Register a project to start tracking your team’s work.'} action={!search&&filter==='All'?<button className="primary-button small-button" onClick={onAdd}><Plus size={15}/> Add a project</button>:null}/>}</section><div className="table-footer">Showing <strong>{projects.length}</strong> {projects.length===1?'project':'projects'} <span>•</span> Synced live</div></>; }
 function Team({ members, currentId, isAdmin, onAdd, onDelete }: any) { return <><SectionTitle eyebrow="THE PEOPLE BEHIND THE WORK" title="Team members" description="Meet the people building together in your workspace." action={isAdmin?<button className="primary-button" onClick={onAdd}><Plus size={17}/> Add member</button>:null}/><div className="team-summary"><div className="team-summary-left"><div className="stacked-avatars">{members.slice(0,5).map((m:TeamMember,i:number)=><Avatar key={m._id} name={m.name} size="sm" color={colors[i%colors.length]}/>)}</div><strong>{members.length} {members.length===1?'person':'people'}</strong><span>in your workspace</span></div><span className="live-pill"><i/> Team is growing</span></div>{members.length ? <div className="members-grid">{members.map((m:TeamMember,i:number)=><article className="member-card" key={m._id}><div className="member-card-top"><Avatar name={m.name} size="lg" color={colors[i%colors.length]}/>{m._id===currentId && <span className="you-badge">You</span>}<button className="icon-button member-menu" aria-label={`Remove ${m.name}`} disabled={!isAdmin||m._id===currentId} onClick={()=>onDelete(m._id)}><MoreHorizontal size={19}/></button></div><h3>{m.name}</h3><p>{m.email}</p><div className="member-card-foot"><span className={`role-pill ${m.role==='Admin'?'role-admin':''}`}>{m.role==='Admin'&&<ShieldCheck size={13}/ >}{m.role}</span><span className="member-since">Workspace member</span></div></article>)}</div> : <section className="panel"><Empty title="Your team starts here" detail="Add the people you work with to your workspace." action={isAdmin?<button className="primary-button small-button" onClick={onAdd}><Plus size={15}/> Add a member</button>:null}/></section>}{!isAdmin&&<p className="permission-note"><ShieldCheck size={14}/> Only workspace admins can add or remove team members.</p>}</>; }
@@ -305,10 +308,33 @@ function TasksPage({ projects, members, tasks, milestones, onRequest, onRefresh,
         {view === 'kanban' ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
             {(['Pending', 'In Progress', 'Completed'] as TaskStatus[]).map(col => (
-              <div key={col} style={{ background: '#f8fafc', border: '1px solid #e5eaf1', borderRadius: 10, padding: 10 }}>
+              <div
+                key={col}
+                onDragOver={e => e.preventDefault()}
+                onDrop={async e => {
+                  e.preventDefault();
+                  const id = e.dataTransfer.getData('text/plain');
+                  const task = tasks.find(t => t._id === id);
+                  if (!task || task.status === col) return;
+                  try {
+                    await onRequest(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status: col }) });
+                    showToast(`Moved "${task.title}" to ${col}.`);
+                    await onRefresh();
+                  } catch (err) {
+                    showToast((err as Error).message);
+                  }
+                }}
+                style={{ background: '#f8fafc', border: '1px solid #e5eaf1', borderRadius: 10, padding: 10, minHeight: 160 }}
+              >
                 <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: '#334155' }}>{col} ({filteredTasks.filter(t => t.status === col).length})</div>
                 {filteredTasks.filter(t => t.status === col).map(t => (
-                  <div key={t._id} onClick={() => setSelectedTask(t)} style={{ background: '#fff', border: '1px solid #e5eaf1', borderRadius: 8, padding: 10, marginBottom: 8, cursor: 'pointer' }}>
+                  <div
+                    key={t._id}
+                    draggable
+                    onDragStart={e => e.dataTransfer.setData('text/plain', t._id)}
+                    onClick={() => setSelectedTask(t)}
+                    style={{ background: '#fff', border: '1px solid #e5eaf1', borderRadius: 8, padding: 10, marginBottom: 8, cursor: 'grab' }}
+                  >
                     <strong style={{ fontSize: 13 }}>{t.title}</strong>
                     <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{projectName(t.projectId)}{t.assignee ? ` · ${t.assignee}` : ''}</div>
                     {t.dueDate && <div style={{ fontSize: 11, color: isOverdue(t.dueDate, t.status) ? '#dc2626' : '#64748b', marginTop: 2 }}>Due {date(t.dueDate)}</div>}
@@ -319,14 +345,14 @@ function TasksPage({ projects, members, tasks, milestones, onRequest, onRefresh,
           </div>
         ) : view === 'table' ? (
           <div className="table-wrap"><table><thead><tr><th>TASK</th><th>PROJECT</th><th>ASSIGNEE</th><th>DUE DATE</th><th>STATUS</th><th></th></tr></thead><tbody>
-            {filteredTasks.map(t => <tr key={t._id} onClick={() => setSelectedTask(t)} style={{ cursor: 'pointer' }}><td><strong>{t.title}</strong></td><td>{projectName(t.projectId)}</td><td>{t.assignee || 'Unassigned'}</td><td style={{ color: isOverdue(t.dueDate, t.status) ? '#dc2626' : undefined }}>{t.dueDate ? date(t.dueDate) : '—'}</td><td onClick={e => e.stopPropagation()}><button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => cycleTask(t)}>{t.status}</button></td><td onClick={e => e.stopPropagation()}><button className="icon-button" onClick={() => deleteTask(t)}><Trash2 size={14}/></button></td></tr>)}
+            {filteredTasks.map(t => <tr key={t._id} onClick={() => setSelectedTask(t)} style={{ cursor: 'pointer' }}><td><strong>{t.title}</strong></td><td>{projectName(t.projectId)}</td><td>{t.assignee || 'Unassigned'}</td><td style={{ color: isOverdue(t.dueDate, t.status) ? '#dc2626' : undefined }}>{t.dueDate ? date(t.dueDate) : '—'}</td><td onClick={e => e.stopPropagation()}><button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => cycleTask(t)}>{t.status}</button></td><td onClick={e => e.stopPropagation()}><button className="icon-button" aria-label="Delete task" onClick={() => deleteTask(t)}><Trash2 size={14}/></button></td></tr>)}
           </tbody></table></div>
         ) : filteredTasks.length ? filteredTasks.map(t => (
           <div key={t._id} onClick={() => setSelectedTask(t)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}>
             <div><strong style={{ fontSize: 13 }}>{t.title}</strong><div style={{ fontSize: 11, color: isOverdue(t.dueDate, t.status) ? '#dc2626' : '#64748b' }}>{projectName(t.projectId)}{t.assignee ? ` · ${t.assignee}` : ''}{t.dueDate ? ` · Due ${date(t.dueDate)}` : ''}</div></div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} onClick={e => e.stopPropagation()}>
               <button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => cycleTask(t)}>{t.status}</button>
-              <button className="icon-button" onClick={() => deleteTask(t)}><Trash2 size={14}/></button>
+              <button className="icon-button" aria-label="Delete task" onClick={() => deleteTask(t)}><Trash2 size={14}/></button>
             </div>
           </div>
         )) : <Empty title="No matching tasks" detail="Add a task above or adjust your filters."/>}
@@ -345,7 +371,7 @@ function TasksPage({ projects, members, tasks, milestones, onRequest, onRefresh,
             <div><strong style={{ fontSize: 13, textDecoration: m.completed ? 'line-through' : 'none' }}>{m.title}</strong><div style={{ fontSize: 11, color: overdue ? '#dc2626' : '#64748b' }}>{projectName(m.projectId)} · {date(m.dueDate)}{overdue ? ' · Overdue' : ''}</div></div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <button className="secondary-button" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => toggleMs(m)}>{m.completed ? 'Done' : 'Complete'}</button>
-              <button className="icon-button" onClick={() => deleteMs(m)}><Trash2 size={14}/></button>
+              <button className="icon-button" aria-label="Delete milestone" onClick={() => deleteMs(m)}><Trash2 size={14}/></button>
             </div>
           </div>;
         }) : <Empty title="No milestones yet" detail="Add a milestone to track delivery dates."/>}
@@ -359,6 +385,8 @@ function TasksPage({ projects, members, tasks, milestones, onRequest, onRefresh,
           <div><strong>Assignee:</strong> {selectedTask.assignee || 'Unassigned'}</div>
           <div><strong>Due Date:</strong> {selectedTask.dueDate ? date(selectedTask.dueDate) : 'Not set'}</div>
           <div><strong>Created By:</strong> {selectedTask.createdBy}</div>
+          <TaskAttachments task={tasks.find(t => t._id === selectedTask._id) || selectedTask} onRefresh={onRefresh} showToast={showToast} />
+          <TaskDiscussions taskId={selectedTask._id} members={members} onRequest={onRequest} showToast={showToast} />
           <div className="modal-actions">
             <button type="button" className="secondary-button" onClick={() => deleteTask(selectedTask)}><Trash2 size={14}/> Delete</button>
             <button type="button" className="primary-button" onClick={async () => { await cycleTask(selectedTask); setSelectedTask(null); }}>Advance status</button>
@@ -651,6 +679,161 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
       </section>
     </div>
   </>;
+}
+function HelpCenterPage({ setPage }: { setPage: (p: Page) => void }) {
+  const sections = [
+    { title: 'Getting started', body: 'Sign in with your workspace account, review live project counts on Overview, and use the sidebar to jump between Projects, Tasks & Milestones, Calendar, and Reports.', action: 'Overview' as Page },
+    { title: 'Managing projects', body: 'Register a project with its GitHub URL, default branch, dates, and optional output files. Click any project row to view details, upload deliverables, edit, duplicate, or archive.', action: 'All Projects' as Page },
+    { title: 'Tasks and milestones', body: 'Switch between List, Kanban, and Table views. Create tasks linked to projects and assignees, advance status to auto-update progress, and track delivery milestones.', action: 'Tasks & Milestones' as Page },
+    { title: 'Team management', body: 'View workspace members and roles. Admins can add new members or remove existing accounts from the Team Members page.', action: 'Team Members' as Page },
+    { title: 'Calendar and reports', body: 'Inspect project deadlines, task due dates, and milestones in Month, Week, or Day views. Export project snapshots as CSV from Reports.', action: 'Reports' as Page },
+  ];
+  const faqs = [
+    { q: 'Why do edits appear immediately for my team?', a: 'RepoPulse uses Socket.IO real-time synchronization connected to the shared MongoDB database.' },
+    { q: 'Where are uploaded output files stored?', a: 'Files are stored securely in private Appwrite Storage; only metadata is kept in MongoDB.' },
+    { q: 'Who can manage team accounts?', a: 'Only users with the Admin role can add or remove team members.' },
+  ];
+  return <>
+    <SectionTitle eyebrow="HELP CENTER" title="Need a hand?" description="Quick guides and answers for working in RepoPulse." />
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14, marginBottom: 20 }}>
+      {sections.map(s => (
+        <section className="panel" key={s.title} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 14 }}>{s.title}</h3>
+          <p style={{ margin: 0, fontSize: 12, lineHeight: 1.6, color: 'var(--muted)', flex: 1 }}>{s.body}</p>
+          <button type="button" className="text-button" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setPage(s.action)}>Open {s.action} <ArrowRight size={14}/></button>
+        </section>
+      ))}
+    </div>
+    <section className="panel" style={{ padding: 18 }}>
+      <h2 style={{ fontSize: 14, margin: '0 0 12px' }}>Frequently asked questions</h2>
+      {faqs.map(f => (
+        <div key={f.q} style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
+          <strong style={{ fontSize: 13 }}>{f.q}</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted)' }}>{f.a}</p>
+        </div>
+      ))}
+    </section>
+  </>;
+}
+function GlobalSearch({ onRequest, onNavigate }: { onRequest: any; onNavigate: (p: Page) => void }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [results, setResults] = useState<{ projects: Project[]; tasks: TaskItem[]; milestones: MilestoneItem[]; members: TeamMember[] } | null>(null);
+  useEffect(() => {
+    if (!q.trim()) { setResults(null); return; }
+    const timer = window.setTimeout(() => {
+      onRequest(`/search?q=${encodeURIComponent(q.trim())}`).then((d: any) => { setResults(d); setOpen(true); }).catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [q, onRequest]);
+  const hasAny = results && (results.projects.length || results.tasks.length || results.milestones.length || results.members.length);
+  return (
+    <div style={{ position: 'relative' }} onKeyDown={e => { if (e.key === 'Escape') { setOpen(false); setQ(''); } }}>
+      <div className="search-box" style={{ width: 210, height: 34 }}>
+        <Search size={14}/><input value={q} onChange={e => setQ(e.target.value)} onFocus={() => results && setOpen(true)} placeholder="Search workspace…" aria-label="Global search"/>
+      </div>
+      {open && results && (
+        <div className="panel" style={{ position: 'absolute', right: 0, top: 40, width: 280, zIndex: 30, padding: 12, boxShadow: '0 10px 30px rgba(41,42,39,0.12)' }}>
+          {!hasAny && <div style={{ fontSize: 12, color: 'var(--muted)' }}>No matches found.</div>}
+          {results.projects.length > 0 && <div style={{ marginBottom: 8 }}><strong style={{ fontSize: 10, color: 'var(--muted)' }}>PROJECTS</strong>{results.projects.map(p => <div key={p._id} onClick={() => { setOpen(false); setQ(''); onNavigate('All Projects'); }} style={{ fontSize: 12, padding: '4px 0', cursor: 'pointer' }}>{p.name}</div>)}</div>}
+          {results.tasks.length > 0 && <div style={{ marginBottom: 8 }}><strong style={{ fontSize: 10, color: 'var(--muted)' }}>TASKS</strong>{results.tasks.map(t => <div key={t._id} onClick={() => { setOpen(false); setQ(''); onNavigate('Tasks & Milestones'); }} style={{ fontSize: 12, padding: '4px 0', cursor: 'pointer' }}>{t.title}</div>)}</div>}
+          {results.milestones.length > 0 && <div style={{ marginBottom: 8 }}><strong style={{ fontSize: 10, color: 'var(--muted)' }}>MILESTONES</strong>{results.milestones.map(m => <div key={m._id} onClick={() => { setOpen(false); setQ(''); onNavigate('Tasks & Milestones'); }} style={{ fontSize: 12, padding: '4px 0', cursor: 'pointer' }}>{m.title}</div>)}</div>}
+          {results.members.length > 0 && <div><strong style={{ fontSize: 10, color: 'var(--muted)' }}>TEAM</strong>{results.members.map(m => <div key={m._id} onClick={() => { setOpen(false); setQ(''); onNavigate('Team Members'); }} style={{ fontSize: 12, padding: '4px 0', cursor: 'pointer' }}>{m.name}</div>)}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+function TaskAttachments({ task, onRefresh, showToast }: { task: TaskItem; onRefresh: () => Promise<void>; showToast: (m: string) => void }) {
+  const [uploading, setUploading] = useState(false);
+  const token = localStorage.getItem('rp_token') || '';
+  const files = task.attachments || [];
+  const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files?.length) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      Array.from(e.target.files).forEach(f => fd.append('files', f));
+      const r = await fetch(`${API}/tasks/${task._id}/files`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd });
+      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.message || 'Upload failed.'); }
+      showToast('Attachments uploaded.'); await onRefresh();
+    } catch (err) { showToast((err as Error).message); } finally { setUploading(false); e.target.value = ''; }
+  };
+  const download = async (f: ProjectOutputFile, preview = false) => {
+    const r = await fetch(`${API}/tasks/${task._id}/files/${f._id}/download${preview ? '?preview=1' : ''}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!r.ok) { showToast('Could not download attachment.'); return; }
+    const url = URL.createObjectURL(await r.blob());
+    if (preview) window.open(url, '_blank', 'noopener');
+    else { const a = document.createElement('a'); a.href = url; a.download = f.originalName; a.click(); }
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm('Delete this attachment?')) return;
+    const r = await fetch(`${API}/tasks/${task._id}/files/${id}`, { method: 'DELETE', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!r.ok) { showToast('Could not delete attachment.'); return; }
+    showToast('Attachment removed.'); await onRefresh();
+  };
+  return (
+    <div style={{ borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 4 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <strong style={{ fontSize: 12 }}>Attachments ({files.length})</strong>
+        <label className="secondary-button" style={{ cursor: 'pointer', padding: '4px 8px', fontSize: 11, margin: 0 }}>
+          <Upload size={12}/> {uploading ? 'Uploading…' : 'Upload'}
+          <input type="file" multiple hidden disabled={uploading} onChange={upload} accept=".zip,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp"/>
+        </label>
+      </div>
+      {files.length ? files.map(f => (
+        <div key={f._id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 0', borderBottom: '1px solid var(--line)', fontSize: 11 }}>
+          <FileText size={13} color="var(--accent)"/>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.originalName}</div>
+            <div style={{ fontSize: 10, color: 'var(--muted)' }}>{formatBytes(f.size)} · {date(f.uploadedAt)} · {f.uploadedBy}</div>
+          </div>
+          {canPreview(f.mimeType) && <button type="button" className="icon-button" aria-label="Preview attachment" onClick={() => download(f, true)}><ExternalLink size={13}/></button>}
+          <button type="button" className="icon-button" aria-label="Download attachment" onClick={() => download(f, false)}><Download size={13}/></button>
+          <button type="button" className="icon-button" aria-label="Delete attachment" onClick={() => remove(f._id)}><Trash2 size={13}/></button>
+        </div>
+      )) : <div style={{ fontSize: 11, color: 'var(--muted)' }}>No attachments yet.</div>}
+    </div>
+  );
+}
+function TaskDiscussions({ taskId, members, onRequest, showToast }: { taskId: string; members: TeamMember[]; onRequest: any; showToast: (m: string) => void }) {
+  const [comments, setComments] = useState<any[]>([]);
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(() => {
+    setLoading(true);
+    onRequest(`/tasks/${taskId}/comments`).then((d: any[]) => setComments(d)).catch(() => {}).finally(() => setLoading(false));
+  }, [taskId, onRequest]);
+  useEffect(() => { load(); }, [load]);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!text.trim()) return;
+    try { await onRequest(`/tasks/${taskId}/comments`, { method: 'POST', body: JSON.stringify({ text: text.trim() }) }); setText(''); load(); } catch (err) { showToast((err as Error).message); }
+  };
+  return (
+    <div style={{ borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 4 }}>
+      <strong style={{ fontSize: 12 }}>Discussion ({comments.length})</strong>
+      {loading ? <div style={{ fontSize: 11, color: 'var(--muted)', padding: '6px 0' }}>Loading comments…</div> : comments.length ? (
+        <div style={{ maxHeight: 150, overflowY: 'auto', margin: '6px 0' }}>
+          {comments.map(c => (
+            <div key={c._id} style={{ padding: '6px 0', borderBottom: '1px solid var(--line)', fontSize: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><strong>{c.authorName}</strong><span style={{ fontSize: 10, color: 'var(--muted)' }}>{date(c.createdAt)}</span></div>
+              <div style={{ marginTop: 2 }}>{c.text}</div>
+            </div>
+          ))}
+        </div>
+      ) : <div style={{ fontSize: 11, color: 'var(--muted)', margin: '6px 0' }}>No comments yet.</div>}
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>
+        {members.slice(0, 4).map(m => (
+          <button key={m._id} type="button" className="secondary-button" style={{ padding: '2px 6px', fontSize: 10 }} onClick={() => setText(t => `${t}@${m.name.split(' ')[0]} `)}>@{m.name.split(' ')[0]}</button>
+        ))}
+      </div>
+      <form onSubmit={submit} style={{ display: 'flex', gap: 6 }}>
+        <input value={text} onChange={e => setText(e.target.value)} placeholder="Write a comment or @mention…" style={{ flex: 1, height: 34, borderRadius: 6, border: '1px solid var(--line)', padding: '0 8px', fontSize: 12 }}/>
+        <button className="primary-button small-button" type="submit">Post</button>
+      </form>
+    </div>
+  );
 }
 function Modal({ title,subtitle,onClose,children }: any) { useEffect(()=>{const f=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f);},[onClose]);return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className="modal"><div className="modal-header"><div><div className="modal-kicker"><Sparkles size={13}/> WORKSPACE</div><h2>{title}</h2><p>{subtitle}</p></div><button className="icon-button" onClick={onClose} aria-label="Close modal"><X size={19}/></button></div>{children}</section></div>; }
 

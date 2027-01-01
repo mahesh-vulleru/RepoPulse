@@ -214,6 +214,23 @@ const Task = model(
       status: { type: String, enum: ['Pending', 'In Progress', 'Completed'], default: 'Pending' },
       dueDate: { type: Date },
       createdBy: { type: String, required: true },
+      attachments: {
+        type: [
+          new Schema(
+            {
+              originalName: { type: String, required: true },
+              storedName: { type: String, required: true },
+              mimeType: { type: String, required: true },
+              size: { type: Number, required: true },
+              version: { type: Number, default: 1 },
+              uploadedBy: { type: String, required: true },
+              uploadedAt: { type: Date, default: Date.now },
+            },
+            { _id: true }
+          ),
+        ],
+        default: [],
+      },
     },
     { timestamps: true }
   )
@@ -805,6 +822,113 @@ app.delete('/api/tasks/:id', auth, async (req, res) => {
   res.status(204).end();
 });
 
+app.post('/api/tasks/:id/files', auth, upload.array('files', 10), async (req, res) => {
+  if (env.nodeEnv === 'production' && !isAppwriteConfigured) {
+    res.status(503).json({ message: 'Appwrite Storage is not configured in production.' });
+    return;
+  }
+  const task = await Task.findById(req.params.id);
+  const files = (req.files as Express.Multer.File[]) || [];
+  if (!task) {
+    files.forEach((f) => { if (f.path) fs.rmSync(f.path, { force: true }); });
+    res.status(404).json({ message: 'Task not found' });
+    return;
+  }
+  if (files.length === 0) {
+    res.status(400).json({ message: 'Select at least one file to upload.' });
+    return;
+  }
+  const actor = (req as AuthRequest).user?.name || 'Member';
+  const uploadedIds: string[] = [];
+  try {
+    const added = [];
+    for (const f of files) {
+      const baseName = path.basename(f.originalname);
+      let storedName = f.filename;
+      if (isAppwriteConfigured && f.buffer) {
+        const appwriteId = await uploadToAppwrite(f.buffer, baseName);
+        uploadedIds.push(appwriteId);
+        storedName = `appwrite:${appwriteId}`;
+      }
+      added.push({
+        originalName: baseName,
+        storedName,
+        mimeType: f.mimetype || 'application/octet-stream',
+        size: f.size,
+        version: 1,
+        uploadedBy: actor,
+        uploadedAt: new Date(),
+      });
+    }
+    task.attachments.push(...added);
+    await task.save();
+    await recordActivity(`attached ${files.length} file(s) to task "${task.title}"`, actor, 'project');
+    emitUpdate('project', 'updated', actor);
+    res.status(201).json(task);
+  } catch (err) {
+    for (const id of uploadedIds) {
+      await deleteFromAppwrite(id).catch(() => {});
+    }
+    res.status(500).json({ message: (err as Error).message || 'Upload failed.' });
+  }
+});
+
+app.get('/api/tasks/:id/files/:fileId/download', auth, async (req, res) => {
+  const task = await Task.findById(req.params.id);
+  const file = task?.attachments.id(String(req.params.fileId));
+  if (!task || !file) {
+    res.status(404).json({ message: 'Attachment not found' });
+    return;
+  }
+  if (file.storedName.startsWith('appwrite:')) {
+    if (!isAppwriteConfigured) {
+      res.status(503).json({ message: 'Appwrite Storage is not configured.' });
+      return;
+    }
+    const buffer = await getAppwriteFileBuffer(file.storedName.slice('appwrite:'.length), req.query.preview === '1');
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Disposition', `${req.query.preview === '1' ? 'inline' : 'attachment'}; filename="${file.originalName.replace(/"/g, '')}"`);
+    res.send(buffer);
+    return;
+  }
+  const safeDir = path.join(uploadsRoot, String(task._id));
+  const fullPath = path.resolve(safeDir, path.basename(file.storedName));
+  if (!fullPath.startsWith(safeDir) || !fs.existsSync(fullPath)) {
+    res.status(404).json({ message: 'Stored file not found' });
+    return;
+  }
+  res.setHeader('Content-Type', file.mimeType);
+  if (req.query.preview === '1') {
+    res.setHeader('Content-Disposition', `inline; filename="${file.originalName.replace(/"/g, '')}"`);
+    res.sendFile(fullPath);
+    return;
+  }
+  res.download(fullPath, file.originalName);
+});
+
+app.delete('/api/tasks/:id/files/:fileId', auth, async (req, res) => {
+  const task = await Task.findById(req.params.id);
+  const file = task?.attachments.id(String(req.params.fileId));
+  if (!task || !file) {
+    res.status(404).json({ message: 'Attachment not found' });
+    return;
+  }
+  if (file.storedName.startsWith('appwrite:')) {
+    await deleteFromAppwrite(file.storedName.slice('appwrite:'.length));
+  } else {
+    const safeDir = path.join(uploadsRoot, String(task._id));
+    const fullPath = path.resolve(safeDir, path.basename(file.storedName));
+    if (fullPath.startsWith(safeDir)) fs.rmSync(fullPath, { force: true });
+  }
+  const actor = (req as AuthRequest).user?.name || 'Member';
+  const removedName = file.originalName;
+  file.deleteOne();
+  await task.save();
+  await recordActivity(`removed ${removedName} from task "${task.title}"`, actor, 'project');
+  emitUpdate('project', 'updated', actor);
+  res.status(204).end();
+});
+
 // Milestones
 app.get('/api/milestones', auth, async (req, res) => {
   const filter: any = {};
@@ -833,6 +957,73 @@ app.delete('/api/milestones/:id', auth, async (req, res) => {
   if (!ms) { res.status(404).json({ message: 'Milestone not found' }); return; }
   emitUpdate('project', 'updated', (req as AuthRequest).user?.name || '');
   res.status(204).end();
+});
+
+// Global search across Projects, Tasks, Milestones, Team
+app.get('/api/search', auth, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) {
+    res.json({ projects: [], tasks: [], milestones: [], members: [] });
+    return;
+  }
+  const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const [projects, tasks, milestones, members] = await Promise.all([
+    Project.find({ $or: [{ name: rx }, { creator: rx }, { category: rx }] }).limit(5),
+    Task.find({ $or: [{ title: rx }, { assignee: rx }] }).limit(5),
+    Milestone.find({ title: rx }).limit(5),
+    User.find({ $or: [{ name: rx }, { email: rx }] }).limit(5),
+  ]);
+  res.json({
+    projects,
+    tasks,
+    milestones,
+    members: members.map(safeUser),
+  });
+});
+
+// Task comments (reuses existing Comment model)
+app.get('/api/tasks/:id/comments', auth, async (req, res) => {
+  res.json(await Comment.find({ projectId: req.params.id }).sort({ createdAt: 1 }));
+});
+app.post('/api/tasks/:id/comments', auth, async (req, res) => {
+  const input = z.object({ text: z.string().trim().min(1).max(2000), parentId: z.string().nullable().optional() }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Enter a comment.' }); return; }
+  const task = await Task.findById(req.params.id);
+  if (!task) { res.status(404).json({ message: 'Task not found' }); return; }
+  const user = (req as AuthRequest).user!;
+  const rawMentions = Array.from(input.data.text.matchAll(/@([A-Za-z0-9_]+)/g)).map((m) => m[1].toLowerCase());
+  const team = rawMentions.length ? await User.find({}, { name: 1, email: 1 }) : [];
+  const validMentions = team
+    .filter((u) => rawMentions.some((m) => u.name.toLowerCase().includes(m) || u.email.toLowerCase().startsWith(m)))
+    .map((u) => u.name);
+  const comment = await Comment.create({
+    projectId: req.params.id,
+    parentId: input.data.parentId || null,
+    authorId: user.id,
+    authorName: user.name,
+    text: input.data.text,
+    mentions: validMentions,
+  });
+  await recordActivity(`commented on task "${task.title}"`, user.name, 'project');
+  if (validMentions.length) {
+    await createNotification('Mention in task comment', `${user.name} mentioned ${validMentions.join(', ')} on "${task.title}"`, 'mention', String(task.projectId));
+  }
+  emitUpdate('project', 'updated', user.name);
+  res.status(201).json(comment);
+});
+app.patch('/api/comments/:id', auth, async (req, res) => {
+  const input = z.object({ text: z.string().trim().min(1).max(2000) }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Enter a valid comment.' }); return; }
+  const c = await Comment.findById(req.params.id);
+  if (!c) { res.status(404).json({ message: 'Comment not found' }); return; }
+  if (c.authorId !== (req as AuthRequest).user?.id) {
+    res.status(403).json({ message: 'You can only edit your own comments.' });
+    return;
+  }
+  c.text = input.data.text;
+  await c.save();
+  emitUpdate('project', 'updated', (req as AuthRequest).user?.name || '');
+  res.json(c);
 });
 
 // Comments
