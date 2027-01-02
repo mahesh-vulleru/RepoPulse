@@ -182,7 +182,7 @@ const Project = model(
       },
       techStack: { type: [String], default: [] },
       startDate: { type: Date, required: true },
-      endDate: { type: Date, required: true },
+      endDate: { type: Date, default: null },
       completionDate: { type: Date },
       localFolderModifiedAt: { type: Date },
       notes: { type: String, default: '' },
@@ -633,11 +633,13 @@ app.post('/api/projects', auth, async (req, res) => {
   const actor = authUser?.name || input.data.creator;
   const p = await Project.create({
     ...input.data,
+    status: 'Planning',
+    endDate: input.data.endDate ? new Date(input.data.endDate) : null,
     creator: actor,
     createdById: authUser?.id,
     githubUrl: normalizedUrl,
     updatedBy: actor,
-    completionDate: input.data.status === 'Completed' ? new Date() : undefined,
+    completionDate: undefined,
   });
   await recordActivity(`${p.name} was registered`, actor, 'project');
   await createNotification('New project added', `${actor} registered ${p.name}`, 'project', String(p._id));
@@ -670,11 +672,11 @@ app.patch('/api/projects/:id', auth, async (req, res) => {
   }
   const nextStart = input.data.startDate
     ? Date.parse(input.data.startDate)
-    : existing.startDate.getTime();
+    : existing.startDate?.getTime();
   const nextEnd = input.data.endDate
     ? Date.parse(input.data.endDate)
-    : existing.endDate.getTime();
-  if (nextEnd < nextStart) {
+    : existing.endDate?.getTime();
+  if (nextStart && nextEnd && nextEnd < nextStart) {
     res
       .status(400)
       .json({ message: 'End date must be on or after start date.' });
@@ -909,6 +911,141 @@ app.patch('/api/projects/:id/archive', auth, async (req, res) => {
   await recordActivity(`${archived ? 'archived' : 'unarchived'} ${p.name}`, actor, 'project');
   emitUpdate('project', 'updated', actor);
   res.json(p);
+});
+
+// Team GitHub Activity & Webhooks
+const parseGitHubUrl = (url: string) => {
+  const m = String(url || '').match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i);
+  if (!m) return null;
+  return { owner: m[1], repo: m[2].replace(/\.git$/i, '') };
+};
+
+const githubHeaders = () => {
+  const h: Record<string, string> = { Accept: 'application/vnd.github+json', 'User-Agent': 'RepoPulse' };
+  if (process.env.GITHUB_TOKEN?.trim()) h.Authorization = `Bearer ${process.env.GITHUB_TOKEN.trim()}`;
+  return h;
+};
+
+app.get('/api/github/overview', auth, async (_req, res) => {
+  const projects = await Project.find({ archived: { $ne: true } }).sort({ createdAt: -1 });
+  const repositories = projects.map((p) => {
+    const parsed = parseGitHubUrl(p.githubUrl);
+    return {
+      projectId: String(p._id),
+      projectName: p.name,
+      creator: p.creator,
+      status: p.status,
+      defaultBranch: p.defaultBranch || 'main',
+      githubUrl: p.githubUrl,
+      owner: parsed?.owner || null,
+      repo: parsed?.repo || null,
+      connected: Boolean(parsed),
+    };
+  });
+  res.json({
+    totalProjects: projects.length,
+    connectedCount: repositories.filter((r) => r.connected).length,
+    missingUrlCount: repositories.filter((r) => !r.connected).length,
+    tokenConfigured: Boolean(process.env.GITHUB_TOKEN?.trim()),
+    repositories,
+  });
+});
+
+app.get('/api/github/repositories/:projectId', auth, async (req, res) => {
+  const p = await Project.findById(req.params.projectId);
+  if (!p) { res.status(404).json({ message: 'Project not found' }); return; }
+  const parsed = parseGitHubUrl(p.githubUrl);
+  if (!parsed) { res.status(400).json({ message: 'Invalid or missing GitHub repository URL.' }); return; }
+  const headers = githubHeaders();
+  const base = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}`;
+  try {
+    const [repoRes, commitsRes, pullsRes, branchesRes, contribRes] = await Promise.all([
+      fetch(base, { headers }),
+      fetch(`${base}/commits?per_page=10`, { headers }),
+      fetch(`${base}/pulls?state=all&per_page=10`, { headers }),
+      fetch(`${base}/branches?per_page=15`, { headers }),
+      fetch(`${base}/contributors?per_page=10`, { headers }),
+    ]);
+    if (!repoRes.ok) {
+      const rateLimited = repoRes.status === 403 && repoRes.headers.get('x-ratelimit-remaining') === '0';
+      res.json({
+        available: false,
+        owner: parsed.owner,
+        repo: parsed.repo,
+        defaultBranch: p.defaultBranch || 'main',
+        syncedAt: new Date().toISOString(),
+        message: rateLimited
+          ? 'GitHub API rate limit reached. Try again later or configure GITHUB_TOKEN.'
+          : 'Repository unavailable or private without GITHUB_TOKEN.',
+      });
+      return;
+    }
+    const repoData: any = await repoRes.json();
+    const commits: any[] = commitsRes.ok ? await commitsRes.json() : [];
+    const pulls: any[] = pullsRes.ok ? await pullsRes.json() : [];
+    const branches: any[] = branchesRes.ok ? await branchesRes.json() : [];
+    const contributors: any[] = contribRes.ok ? await contribRes.json() : [];
+    res.json({
+      available: true,
+      owner: parsed.owner,
+      repo: parsed.repo,
+      description: repoData.description || '',
+      language: repoData.language || 'Unknown',
+      visibility: repoData.private ? 'Private' : 'Public',
+      defaultBranch: repoData.default_branch,
+      stars: repoData.stargazers_count,
+      forks: repoData.forks_count,
+      openIssues: repoData.open_issues_count,
+      createdAt: repoData.created_at,
+      updatedAt: repoData.pushed_at || repoData.updated_at,
+      syncedAt: new Date().toISOString(),
+      commits: commits.map((c) => ({
+        sha: String(c.sha).slice(0, 7),
+        message: c.commit?.message?.split('\n')[0] || '',
+        author: c.commit?.author?.name || c.author?.login || 'Unknown',
+        avatar: c.author?.avatar_url || '',
+        date: c.commit?.author?.date,
+        url: c.html_url,
+      })),
+      pulls: pulls.map((pr) => ({
+        number: pr.number,
+        title: pr.title,
+        state: pr.merged_at ? 'merged' : pr.state,
+        author: pr.user?.login || 'Unknown',
+        createdAt: pr.created_at,
+        url: pr.html_url,
+        source: pr.head?.ref,
+        target: pr.base?.ref,
+      })),
+      branches: branches.map((b) => ({ name: b.name, sha: String(b.commit?.sha || '').slice(0, 7) })),
+      contributors: contributors.map((c) => ({ login: c.login, avatar: c.avatar_url, contributions: c.contributions })),
+    });
+  } catch {
+    res.json({ available: false, owner: parsed.owner, repo: parsed.repo, defaultBranch: p.defaultBranch || 'main', syncedAt: new Date().toISOString(), message: 'Could not reach GitHub API.' });
+  }
+});
+
+app.post('/api/github/webhooks', async (req, res) => {
+  const secret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
+  if (secret) {
+    const sig = String(req.headers['x-hub-signature-256'] || '');
+    const expected = `sha256=${crypto.createHmac('sha256', secret).update(JSON.stringify(req.body || {})).digest('hex')}`;
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(401).json({ message: 'Invalid webhook signature.' });
+      return;
+    }
+  }
+  const event = String(req.headers['x-github-event'] || 'ping');
+  const repoFull = String(req.body?.repository?.full_name || '');
+  const sender = String(req.body?.sender?.login || 'GitHub');
+  if (event === 'ping') { res.json({ ok: true, event }); return; }
+  if (repoFull) {
+    await recordActivity(`${event} event on ${repoFull}`, sender, 'project');
+    emitUpdate('project', 'updated', sender);
+  }
+  res.json({ ok: true, event });
 });
 
 app.get('/api/projects/:id/github', auth, async (req, res) => {
@@ -1386,17 +1523,21 @@ app.get('/api/activities', auth, async (req, res) => {
     return;
   }
 
+  const filter: any = {};
+  if (req.query.projectId) filter.projectId = String(req.query.projectId);
+  if (req.query.type) filter.type = String(req.query.type);
+
   if (!pagination.enabled) {
-    res.json(await Activity.find().sort({ createdAt: -1 }).limit(40));
+    res.json(await Activity.find(filter).sort({ createdAt: -1 }).limit(40));
     return;
   }
 
   const [items, total] = await Promise.all([
-    Activity.find()
+    Activity.find(filter)
       .sort({ createdAt: -1 })
       .skip(pagination.skip)
       .limit(pagination.limit),
-    Activity.countDocuments(),
+    Activity.countDocuments(filter),
   ]);
   res.json({
     items,
