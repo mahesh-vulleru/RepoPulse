@@ -49,15 +49,15 @@ export const projectBaseSchema = z.object({
   priority: projectPrioritySchema.optional().default('Medium'),
   techStack: z.array(z.string().trim().min(1)).max(20).optional().default([]),
   startDate: validDateString,
-  endDate: validDateString,
+  endDate: validDateString.optional().nullable(),
   completionDate: validDateString.optional(),
-  status: projectStatusSchema,
+  status: projectStatusSchema.optional().default('Planning'),
   progress: z.coerce.number().int().min(0).max(100).optional(),
   archived: z.boolean().optional(),
 });
 
 export const projectCreateSchema = projectBaseSchema.refine(
-  (d) => Date.parse(d.endDate) >= Date.parse(d.startDate),
+  (d) => !d.endDate || Date.parse(d.endDate) >= Date.parse(d.startDate),
   { message: 'End date must be on or after start date.' }
 );
 
@@ -65,7 +65,7 @@ export const projectUpdateSchema = projectBaseSchema
   .partial()
   .refine(
     (d) => {
-      if (d.startDate !== undefined && d.endDate !== undefined) {
+      if (d.startDate && d.endDate) {
         return Date.parse(d.endDate) >= Date.parse(d.startDate);
       }
       return true;

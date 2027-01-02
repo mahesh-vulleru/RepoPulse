@@ -7,9 +7,9 @@ import type { Activity, DashboardStats, MilestoneItem, NotificationItem, Project
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 const SOCKET_URL = API.replace(/\/api\/?$/, '');
 type User = TeamMember;
-type Page = 'Overview' | 'All Projects' | 'Team Projects' | 'Weekly Team Projects' | 'Weekly Project History' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
-const adminNav = [{ name: 'Overview' as Page, label: 'Admin Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'All Projects', icon: FolderKanban }, { name: 'Team Projects' as Page, label: 'Team Projects', icon: Users }, { name: 'Weekly Project History' as Page, label: 'Weekly Project History', icon: Clock3 }, { name: 'Weekly Team Projects' as Page, label: 'Weekly Team Projects', icon: CalendarDays }, { name: 'Team Members' as Page, label: 'Team Members', icon: Users }, { name: 'Tasks & Milestones' as Page, label: 'Tasks & Milestones', icon: ListChecks }, { name: 'Activities' as Page, label: 'Activities', icon: ActivityIcon }, { name: 'Calendar' as Page, label: 'Calendar', icon: CalendarDays }, { name: 'Reports' as Page, label: 'Reports', icon: BarChart3 }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'Settings', icon: Settings }];
-const memberNav = [{ name: 'Overview' as Page, label: 'My Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'My Projects', icon: FolderKanban }, { name: 'Team Projects' as Page, label: 'Team Projects', icon: Users }, { name: 'Weekly Project History' as Page, label: 'Team Weekly History', icon: Clock3 }, { name: 'Tasks & Milestones' as Page, label: 'My Tasks', icon: ListChecks }, { name: 'Calendar' as Page, label: 'My Calendar', icon: CalendarDays }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'My Profile', icon: Settings }];
+type Page = 'Overview' | 'All Projects' | 'Team Projects' | 'GitHub Activity' | 'Weekly Team Projects' | 'Weekly Project History' | 'Team Members' | 'Tasks & Milestones' | 'Activities' | 'Calendar' | 'Reports' | 'Notifications' | 'Settings' | 'Help Center';
+const adminNav = [{ name: 'Overview' as Page, label: 'Admin Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'All Projects', icon: FolderKanban }, { name: 'Team Projects' as Page, label: 'Team Projects', icon: Users }, { name: 'Weekly Project History' as Page, label: 'Weekly Project History', icon: Clock3 }, { name: 'Weekly Team Projects' as Page, label: 'Weekly Team Projects', icon: CalendarDays }, { name: 'GitHub Activity' as Page, label: 'GitHub Activity', icon: Github }, { name: 'Team Members' as Page, label: 'Team Members', icon: Users }, { name: 'Tasks & Milestones' as Page, label: 'Tasks & Milestones', icon: ListChecks }, { name: 'Activities' as Page, label: 'Activities', icon: ActivityIcon }, { name: 'Calendar' as Page, label: 'Calendar', icon: CalendarDays }, { name: 'Reports' as Page, label: 'Reports', icon: BarChart3 }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'Settings', icon: Settings }];
+const memberNav = [{ name: 'Overview' as Page, label: 'My Overview', icon: LayoutDashboard }, { name: 'All Projects' as Page, label: 'My Projects', icon: FolderKanban }, { name: 'Team Projects' as Page, label: 'Team Projects', icon: Users }, { name: 'GitHub Activity' as Page, label: 'GitHub Activity', icon: Github }, { name: 'Weekly Project History' as Page, label: 'Team Weekly History', icon: Clock3 }, { name: 'Tasks & Milestones' as Page, label: 'My Tasks', icon: ListChecks }, { name: 'Calendar' as Page, label: 'My Calendar', icon: CalendarDays }, { name: 'Notifications' as Page, label: 'Notifications', icon: Bell }, { name: 'Settings' as Page, label: 'My Profile', icon: Settings }];
 const statusColors: Record<ProjectStatus,string> = { 'Planning': '#8b9bb3', 'In Progress': '#3679ed', 'Completed': '#1aaa81', 'On Hold': '#ee9a3b' };
 const date = (v?: string | null) => v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not provided';
 const formatBytes = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
@@ -23,10 +23,10 @@ function App() {
   const [page, setPage] = useState<Page>('Overview'); const [mobileNav, setMobileNav] = useState(false);
   const [stats, setStats] = useState<DashboardStats>({ totalProjects: 0, inProgress: 0, completed: 0, teamMembers: 0 });
   const [projects, setProjects] = useState<Project[]>([]); const [members, setMembers] = useState<TeamMember[]>([]); const [activities, setActivities] = useState<Activity[]>([]); const [tasks, setTasks] = useState<TaskItem[]>([]); const [milestones, setMilestones] = useState<MilestoneItem[]>([]); const [notifications, setNotifications] = useState<NotificationItem[]>([]); const [report, setReport] = useState<any>(null);
-  const [loading, setLoading] = useState(false); const [toast, setToast] = useState(''); const [search, setSearch] = useState(''); const [filter, setFilter] = useState('All'); const [modal, setModal] = useState<'project'|'member'|null>(null); const [editingProject, setEditingProject] = useState<Project | null>(null); const [detailsProjectId, setDetailsProjectId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false); const [toast, setToast] = useState(''); const [search, setSearch] = useState(''); const [filter, setFilter] = useState('All'); const [modal, setModal] = useState<'project'|'member'|null>(null); const [editingProject, setEditingProject] = useState<Project | null>(null); const [detailsProjectId, setDetailsProjectId] = useState<string | null>(null); const [workspaceName, setWorkspaceName] = useState('RepoPulse');
   const [authMode, setAuthMode] = useState<'login'|'register'>('login'); const [authError, setAuthError] = useState('');
   const request = useCallback(async (path: string, options: RequestInit = {}) => { const response = await fetch(`${API}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } }); if (response.status === 401 && token) { localStorage.removeItem('rp_token'); localStorage.removeItem('rp_user'); setToken(''); setUser(null); throw new Error('Please sign in again.'); } if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || 'Request failed.'); } return response.status === 204 ? null : response.json(); }, [token]);
-  const refresh = useCallback(async () => { if (!token) return; setLoading(true); try { const [d, p, m, a, r, t, ms, n] = await Promise.all([request('/dashboard'), request('/projects'), request('/team'), request('/activities'), request('/reports'), request('/tasks'), request('/milestones'), request('/notifications')]); setStats(d.stats); setProjects(Array.isArray(p) ? p : p.items || []); setMembers(m); setActivities(Array.isArray(a) ? a : a.items || []); setReport(r); setTasks(t); setMilestones(ms); setNotifications(n); } catch (e) { showToast((e as Error).message); } finally { setLoading(false); } }, [request, token]);
+  const refresh = useCallback(async () => { if (!token) return; setLoading(true); try { const [d, p, m, a, r, t, ms, n, ws] = await Promise.all([request('/dashboard'), request('/projects'), request('/team'), request('/activities'), request('/reports'), request('/tasks'), request('/milestones'), request('/notifications'), request('/workspace').catch(() => null)]); setStats(d.stats); setProjects(Array.isArray(p) ? p : p.items || []); setMembers(m); setActivities(Array.isArray(a) ? a : a.items || []); setReport(r); setTasks(t); setMilestones(ms); setNotifications(n); if (ws?.name) setWorkspaceName(ws.name); } catch (e) { showToast((e as Error).message); } finally { setLoading(false); } }, [request, token]);
   useEffect(() => {
     const saved = localStorage.getItem('rp_theme') || 'light';
     document.documentElement.setAttribute('data-theme', saved);
@@ -129,10 +129,10 @@ function App() {
   const detailsProject = useMemo(() => projects.find(p => p._id === detailsProjectId) || null, [projects, detailsProjectId]);
   if (!token || !user) return <AuthScreen mode={authMode} onMode={setAuthMode} onSubmit={handleAuth} error={authError} />;
   return <div className="app-shell">
-    <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">Engineering</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">{user.role === 'Admin' ? 'ADMIN WORKSPACE' : 'MY WORKSPACE'}</div><nav>{(user.role === 'Admin' ? adminNav : memberNav).map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.label}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><button type="button" className="sidebar-help" style={{width:'100%',textAlign:'left',background:'var(--panel)',cursor:'pointer'}} onClick={() => { setPage('Help Center'); setMobileNav(false); }}><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></button><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
+    <aside className={`sidebar ${mobileNav ? 'open' : ''}`}><div className="brand"><div className="brand-mark"><ActivityIcon size={20} strokeWidth={2.6}/></div><span>repo<span className="brand-blue">pulse</span></span></div><div className="workspace"><div className="workspace-icon"><Code2 size={17}/></div><div><div className="workspace-name">{workspaceName}</div><div className="workspace-sub">Workspace</div></div><ChevronDown size={15} className="workspace-chevron"/></div><div className="nav-label">{user.role === 'Admin' ? 'ADMIN WORKSPACE' : 'MY WORKSPACE'}</div><nav>{(user.role === 'Admin' ? adminNav : memberNav).map(item => <button key={item.name} className={`nav-item ${page === item.name ? 'active' : ''}`} onClick={() => { setPage(item.name); setMobileNav(false); }}><item.icon size={18}/><span>{item.label}</span>{item.name === 'All Projects' && <span className="nav-count">{stats.totalProjects}</span>}</button>)}</nav><div className="sidebar-bottom"><button type="button" className="sidebar-help" style={{width:'100%',textAlign:'left',background:'var(--panel)',cursor:'pointer'}} onClick={() => { setPage('Help Center'); setMobileNav(false); }}><div className="help-icon"><CircleHelp size={17}/></div><div><strong>Need a hand?</strong><small>Visit our help center</small></div><ArrowRight size={15}/></button><div className="side-profile"><Avatar name={user.name} size="sm"/><div className="profile-details"><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
     {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
     <main className="main-area"><header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={21}/></button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{page}</strong></div><div className="topbar-actions"><GlobalSearch onRequest={request} onNavigate={(p: Page) => setPage(p)}/><div className="top-date"><CalendarDays size={15}/>{new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div><button className="icon-button notification" aria-label="Notifications" onClick={() => setPage('Notifications')}><Bell size={18}/>{notifications.some(n => !n.read) && <i/>}</button><div className="top-avatar"><Avatar name={user.name} size="sm"/></div></div></header>
-      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Projects' && <TeamProjectsPage projects={projects.filter(p => !p.archived)} members={members} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Team Projects' && <WeeklyTeamProjectsPage isAdmin={user.role === 'Admin'} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Project History' && <WeeklyProjectHistoryPage isAdmin={user.role === 'Admin'} members={members} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
+      <div className="content">{page === 'Overview' && <Overview userName={user.name} stats={stats} projects={projects} activities={activities} loading={loading} setPage={setPage} onAdd={() => { setEditingProject(null); setModal('project'); }} />}{page === 'All Projects' && <Projects projects={visibleProjects} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} onEdit={(p: Project) => { setEditingProject(p); setModal('project'); }} onDelete={deleteProject} />}{page === 'Team Projects' && <TeamProjectsPage projects={projects.filter(p => !p.archived)} members={members} onAdd={() => { setEditingProject(null); setModal('project'); }} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'GitHub Activity' && <GitHubActivityPage onRequest={request} />}{page === 'Weekly Team Projects' && <WeeklyTeamProjectsPage isAdmin={user.role === 'Admin'} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Weekly Project History' && <WeeklyProjectHistoryPage isAdmin={user.role === 'Admin'} members={members} onRequest={request} onDetails={(p: Project) => setDetailsProjectId(p._id)} />}{page === 'Team Members' && <Team members={members} currentId={user._id} isAdmin={user.role === 'Admin'} onAdd={() => setModal('member')} onDelete={deleteMember}/ >}{page === 'Tasks & Milestones' && <TasksPage projects={projects} members={members} tasks={tasks} milestones={milestones} onRequest={request} onRefresh={refresh} showToast={showToast}/>}{page === 'Activities' && <Activities activities={activities}/ >}{page === 'Calendar' && <CalendarPage projects={projects} tasks={tasks} milestones={milestones}/>}{page === 'Reports' && <Reports report={report} projects={projects} onExport={exportCsv}/ >}{page === 'Notifications' && <NotificationsPage notifications={notifications} onRequest={request} onRefresh={refresh}/>}{page === 'Settings' && <SettingsPage user={user} stats={stats} onRequest={request} onUserUpdate={(u: User) => { setUser(u); localStorage.setItem('rp_user', JSON.stringify(u)); }} onSignOut={signOut} showToast={showToast}/>}{page === 'Help Center' && <HelpCenterPage setPage={setPage}/>}</div>
     </main>{detailsProject && <ProjectDetailsModal project={detailsProject} onClose={() => setDetailsProjectId(null)} onEdit={() => { setEditingProject(detailsProject); setDetailsProjectId(null); setModal('project'); }} onArchive={() => archiveProject(detailsProject._id, !detailsProject.archived)} onDuplicate={() => duplicateProject(detailsProject._id)} onUpload={(files: FileList) => uploadFiles(detailsProject._id, files)} onDownload={(f: ProjectOutputFile, preview?: boolean) => downloadFile(detailsProject._id, f, preview)} onDeleteFile={(fileId: string) => deleteFile(detailsProject._id, fileId)} />}{modal === 'project' && <ProjectModal user={user} project={editingProject} onClose={() => { setEditingProject(null); setModal(null); }} onSave={saveProject}/ >}{modal === 'member' && <MemberModal onClose={() => setModal(null)} onSave={saveMember}/ >}{toast && <div className="toast"><Check size={17}/>{toast}</div>}
   </div>;
 }
@@ -219,9 +219,21 @@ function ProjectModal({ user,project,onClose,onSave }: any) {
       setBusy(false);
       return;
     }
-    try{await onSave({name:f.get('name'),creator:f.get('creator'),githubUrl:f.get('githubUrl'),defaultBranch,startDate:f.get('startDate'),endDate:f.get('endDate'),status:f.get('status')}, selectedFiles);}catch(e){setError((e as Error).message);}finally{setBusy(false);}
+    const payload: any = {
+      name: f.get('name'),
+      creator: f.get('creator'),
+      githubUrl: f.get('githubUrl'),
+      defaultBranch,
+      startDate: f.get('startDate'),
+    };
+    if (project) {
+      payload.status = f.get('status');
+      const endVal = String(f.get('endDate') || '').trim();
+      payload.endDate = endVal || null;
+    }
+    try{await onSave(payload, selectedFiles);}catch(e){setError((e as Error).message);}finally{setBusy(false);}
   };
-  return <Modal title={project ? 'Edit project' : 'Register a project'} subtitle={project ? 'Changes sync live for everyone in the workspace.' : 'Add a project to your workspace and keep everyone in sync.'} onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Project name<input name="name" defaultValue={project?.name || ''} placeholder="e.g. Customer portal" required minLength={2}/></label><label>GitHub repository URL<div className="input-with-icon"><Github size={16}/><input name="githubUrl" type="url" defaultValue={project?.githubUrl || ''} placeholder="https://github.com/org/repository" required/></div></label><label>Default Branch<select value={branchChoice} onChange={e=>setBranchChoice(e.target.value)}><option value="main">main</option><option value="master">master</option><option value="Other">Other</option></select></label>{branchChoice==='Other'&&<label>Custom branch name<input value={customBranch} onChange={e=>setCustomBranch(e.target.value)} placeholder="e.g. develop, staging" required/></label>}<div className="form-row"><label>Project creator<input name="creator" defaultValue={project?.creator || user.name} placeholder="Full name" required/></label><label>Status<select name="status" defaultValue={project?.status || 'Planning'}><option>Planning</option><option>In Progress</option><option>Completed</option><option>On Hold</option></select></label></div><div className="form-row"><label>Start date<input name="startDate" type="date" required defaultValue={project?.startDate ? String(project.startDate).slice(0,10) : new Date().toISOString().slice(0,10)}/></label><label>End date<input name="endDate" type="date" required defaultValue={project?.endDate ? String(project.endDate).slice(0,10) : ''}/></label></div><label>Output Files (optional)<input type="file" multiple accept=".zip,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp" onChange={e=>setSelectedFiles(Array.from(e.target.files || []))}/>{selectedFiles.length>0&&<small style={{color:'#64748b'}}>{selectedFiles.length} file{selectedFiles.length===1?'':'s'} selected</small>}</label>{error&&<div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy?'Saving…':<><Plus size={16}/> {project ? 'Save changes' : 'Register project'}</>}</button></div></form></Modal>;
+  return <Modal title={project ? 'Edit project' : 'Register a project'} subtitle={project ? 'Changes sync live for everyone in the workspace.' : 'Add a project to your workspace and keep everyone in sync.'} onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Project name<input name="name" defaultValue={project?.name || ''} placeholder="e.g. Customer portal" required minLength={2}/></label><label>GitHub repository URL<div className="input-with-icon"><Github size={16}/><input name="githubUrl" type="url" defaultValue={project?.githubUrl || ''} placeholder="https://github.com/org/repository" required/></div></label><label>Default Branch<select value={branchChoice} onChange={e=>setBranchChoice(e.target.value)}><option value="main">main</option><option value="master">master</option><option value="Other">Other</option></select></label>{branchChoice==='Other'&&<label>Custom branch name<input value={customBranch} onChange={e=>setCustomBranch(e.target.value)} placeholder="e.g. develop, staging" required/></label>}<div className="form-row"><label>Project creator<input name="creator" defaultValue={project?.creator || user.name} placeholder="Full name" required/></label>{project && <label>Status<select name="status" defaultValue={project?.status || 'Planning'}><option>Planning</option><option>In Progress</option><option>Completed</option><option>On Hold</option></select></label>}</div><div className="form-row"><label>Start date<input name="startDate" type="date" required defaultValue={project?.startDate ? String(project.startDate).slice(0,10) : new Date().toISOString().slice(0,10)}/></label>{project && <label>End date<input name="endDate" type="date" defaultValue={project?.endDate ? String(project.endDate).slice(0,10) : ''}/></label>}</div><label>Output Files (optional)<input type="file" multiple accept=".zip,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp" onChange={e=>setSelectedFiles(Array.from(e.target.files || []))}/>{selectedFiles.length>0&&<small style={{color:'#64748b'}}>{selectedFiles.length} file{selectedFiles.length===1?'':'s'} selected</small>}</label>{error&&<div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy?'Saving…':<><Plus size={16}/> {project ? 'Save changes' : 'Register project'}</>}</button></div></form></Modal>;
 }
 function MemberModal({ onClose,onSave }: any) { const [error,setError]=useState('');const [busy,setBusy]=useState(false);const submit=async(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();setError('');setBusy(true);const f=new FormData(e.currentTarget);try{await onSave({name:f.get('name'),email:f.get('email'),password:f.get('password'),role:f.get('role')});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};return <Modal title="Add a team member" subtitle="Invite someone to join your RepoPulse workspace." onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Full name<input name="name" placeholder="e.g. Alex Morgan" required minLength={2}/></label><label>Work email<input name="email" type="email" placeholder="alex@company.com" required/></label><label>Temporary password<input name="password" type="password" minLength={8} placeholder="At least 8 characters" required/></label><label>Workspace role<select name="role"><option>Member</option><option>Admin</option></select></label><p className="modal-hint"><ShieldCheck size={14}/> They can sign in with this email and password.</p>{error&&<div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy?'Adding…':<><Plus size={16}/> Add member</>}</button></div></form></Modal>; }
 function TasksPage({ projects, members, tasks, milestones, onRequest, onRefresh, showToast }: { projects: Project[]; members: TeamMember[]; tasks: TaskItem[]; milestones: MilestoneItem[]; onRequest: any; onRefresh: () => Promise<void>; showToast: (m: string) => void }) {
@@ -414,8 +426,10 @@ function CalendarPage({ projects, tasks, milestones }: { projects: Project[]; ta
   const allEvents = useMemo(() => {
     const list: { id: string; title: string; kind: 'Project' | 'Task' | 'Milestone'; date: string; status: string; owner: string; color: string; overdue: boolean }[] = [];
     projects.filter(p => !p.archived).forEach(p => {
-      const end = String(p.endDate).slice(0, 10);
-      list.push({ id: `p-end-${p._id}`, title: `${p.name} (Due)`, kind: 'Project', date: end, status: p.status, owner: p.creator, color: '#2563EB', overdue: p.status !== 'Completed' && end < todayStr });
+      if (p.endDate) {
+        const end = String(p.endDate).slice(0, 10);
+        list.push({ id: `p-end-${p._id}`, title: `${p.name} (Due)`, kind: 'Project', date: end, status: p.status, owner: p.creator, color: '#2563EB', overdue: p.status !== 'Completed' && end < todayStr });
+      }
       if (p.startDate) list.push({ id: `p-start-${p._id}`, title: `${p.name} (Start)`, kind: 'Project', date: String(p.startDate).slice(0, 10), status: p.status, owner: p.creator, color: '#64748b', overdue: false });
     });
     tasks.forEach(t => {
@@ -596,7 +610,7 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
   return <>
     <SectionTitle eyebrow="CONFIGURATION" title="Settings" description="Manage your profile, workspace, integrations, and security preferences." />
 
-    <div className="stats-grid" style={{ marginBottom: 20 }}>
+    <div className="settings-stats-grid">
       {overviewCards.map(c => (
         <div className="stat-card" key={c.label}>
           <div className="stat-top"><span>{c.label}</span><div className={`stat-icon ${c.tone}`}><c.icon size={17}/></div></div>
@@ -605,7 +619,7 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
       ))}
     </div>
 
-    <div className="dashboard-grid" style={{ marginBottom: 20 }}>
+    <div className="settings-two-col">
       <section className="panel">
         <div className="panel-header">
           <div><h2>Profile Settings</h2><p>Your account information</p></div>
@@ -645,9 +659,9 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
       </section>
     </div>
 
-    <section className="panel" style={{ marginBottom: 20 }}>
+    <section className="panel" style={{ marginBottom: 22 }}>
       <div className="panel-header"><div><h2>Integrations</h2><p>Live connection status from the RepoPulse server (secrets are never exposed)</p></div></div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+      <div className="settings-integrations-grid">
         {[
           { name: 'API Server', desc: 'Express + Socket.IO backend', state: status?.api || 'disconnected', icon: ActivityIcon },
           { name: 'MongoDB Atlas', desc: 'Primary database connection', state: status?.mongodb || 'disconnected', icon: Settings2 },
@@ -665,7 +679,7 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
       </div>
     </section>
 
-    <div className="dashboard-grid">
+    <div className="settings-two-col" style={{ marginBottom: 0 }}>
       <section className="panel">
         <div className="panel-header"><div><h2>Security Settings</h2><p>Update your password or end your session</p></div></div>
         <form onSubmit={changePassword} className="modal-form" style={{ padding: 0 }}>
@@ -691,6 +705,91 @@ function SettingsPage({ user, stats, onRequest, onUserUpdate, onSignOut, showToa
         <p style={{ fontSize: 12, color: '#64748b', marginTop: 12 }}>Active session: JWT authenticated · Role: <strong>{user.role}</strong></p>
       </section>
     </div>
+  </>;
+}
+function GitHubActivityPage({ onRequest }: { onRequest: any }) {
+  const [overview, setOverview] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<any>(null);
+  const [repoDetails, setRepoDetails] = useState<any>(null);
+  const [loadingRepo, setLoadingRepo] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    onRequest('/github/overview').then((d: any) => setOverview(d)).catch(() => {}).finally(() => setLoading(false));
+  }, [onRequest]);
+  useEffect(() => { load(); }, [load]);
+
+  const inspectRepo = async (repo: any) => {
+    setSelected(repo); setRepoDetails(null); setLoadingRepo(true);
+    try { setRepoDetails(await onRequest(`/github/repositories/${repo.projectId}`)); } catch (err) { setRepoDetails({ available: false, message: (err as Error).message }); } finally { setLoadingRepo(false); }
+  };
+
+  const repos = (overview?.repositories || []).filter((r: any) =>
+    `${r.projectName} ${r.owner || ''} ${r.repo || ''} ${r.creator}`.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return <>
+    <SectionTitle eyebrow="DEVELOPMENT ACTIVITY" title="GitHub Activity" description="Live repository metadata, commits, pull requests, branches, and contributors." action={<button className="secondary-button" onClick={load}>Refresh</button>} />
+    <div className="settings-stats-grid">
+      <div className="stat-card"><div className="stat-top"><span>Connected Repos</span><div className="stat-icon blue"><Github size={16}/></div></div><div className="stat-value">{overview?.connectedCount ?? 0}</div></div>
+      <div className="stat-card"><div className="stat-top"><span>Missing / Invalid URL</span><div className="stat-icon orange"><Bell size={16}/></div></div><div className="stat-value">{overview?.missingUrlCount ?? 0}</div></div>
+      <div className="stat-card"><div className="stat-top"><span>GitHub Token</span><div className="stat-icon green"><ShieldCheck size={16}/></div></div><div className="stat-value" style={{ fontSize: 18 }}>{overview?.tokenConfigured ? 'Configured' : 'Public Only'}</div></div>
+    </div>
+    <div className="project-toolbar" style={{ marginBottom: 16 }}>
+      <div className="search-box"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search repositories or owners…"/></div>
+    </div>
+    {loading ? <section className="panel" style={{ padding: 24, textAlign: 'center', color: 'var(--muted)' }}>Loading repositories…</section> : repos.length ? (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+        {repos.map((r: any) => (
+          <section className="panel" key={r.projectId} style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 14 }}>{r.projectName}</strong>
+              <span className={`role-pill ${r.connected ? 'role-admin' : ''}`}>{r.connected ? 'Connected' : 'No URL'}</span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.owner && r.repo ? `${r.owner}/${r.repo}` : 'Invalid or missing GitHub URL'} · {r.defaultBranch}</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Owner: {r.creator} · Status: {r.status}</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              {r.connected && <button className="primary-button small-button" onClick={() => inspectRepo(r)}>View Activity</button>}
+              {r.githubUrl && <a className="secondary-button" style={{ textDecoration: 'none', padding: '6px 10px', fontSize: 11 }} href={r.githubUrl} target="_blank" rel="noreferrer"><Github size={13}/> Open</a>}
+            </div>
+          </section>
+        ))}
+      </div>
+    ) : <section className="panel"><Empty title="No repositories found" detail="Register a project with a GitHub URL to monitor activity."/></section>}
+    {selected && (
+      <Modal title={`${selected.owner}/${selected.repo}`} subtitle={`Project: ${selected.projectName} · Branch: ${selected.defaultBranch}`} onClose={() => setSelected(null)}>
+        {loadingRepo ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>Fetching live GitHub data…</div> : !repoDetails?.available ? (
+          <div className="form-error">{repoDetails?.message || 'Unable to load repository.'}</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12 }}>
+            <div><strong>{repoDetails.visibility}</strong> · {repoDetails.language} · ★ {repoDetails.stars} · Forks {repoDetails.forks} · Open issues {repoDetails.openIssues}</div>
+            {repoDetails.description && <p style={{ margin: 0, color: 'var(--muted)' }}>{repoDetails.description}</p>}
+            <div>
+              <strong>Recent Commits ({repoDetails.commits?.length || 0})</strong>
+              {(repoDetails.commits || []).slice(0, 5).map((c: any) => (
+                <div key={c.sha} style={{ padding: '6px 0', borderBottom: '1px solid var(--line)' }}>
+                  <a href={c.url} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 600, textDecoration: 'none' }}>{c.sha}</a> {c.message}
+                  <div style={{ fontSize: 10, color: 'var(--muted)' }}>{c.author} · {c.date ? date(c.date) : '—'}</div>
+                </div>
+              ))}
+            </div>
+            <div>
+              <strong>Pull Requests ({repoDetails.pulls?.length || 0})</strong>
+              {(repoDetails.pulls || []).length ? (repoDetails.pulls || []).slice(0, 5).map((pr: any) => (
+                <div key={pr.number} style={{ padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
+                  <a href={pr.url} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 600, textDecoration: 'none' }}>#{pr.number}</a> {pr.title} <span style={{ color: 'var(--muted)' }}>({pr.state})</span>
+                </div>
+              )) : <div style={{ color: 'var(--muted)' }}>No pull requests.</div>}
+            </div>
+            <div>
+              <strong>Branches ({repoDetails.branches?.length || 0}):</strong> {(repoDetails.branches || []).map((b: any) => b.name).join(', ') || '—'}
+            </div>
+          </div>
+        )}
+      </Modal>
+    )}
   </>;
 }
 function TeamProjectsPage({ projects, members, onAdd, onDetails }: { projects: Project[]; members: TeamMember[]; onAdd: () => void; onDetails: (p: Project) => void }) {

@@ -425,3 +425,51 @@ select:focus-visible {
   overflow-x: auto;
   flex-wrap: nowrap;
 }
+
+/* === Polished Settings Page Grids === */
+.settings-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.settings-stats-grid .stat-card {
+  height: 100%;
+  padding: 18px 20px;
+}
+.settings-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 22px;
+  align-items: stretch;
+}
+.settings-two-col > .panel {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 18px;
+}
+.settings-integrations-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0 18px 18px;
+}
+@media (max-width: 1100px) {
+  .settings-integrations-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 800px) {
+  .settings-stats-grid,
+  .settings-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .settings-stats-grid,
+  .settings-two-col,
+  .settings-integrations-grid {
+    grid-template-columns: 1fr;
+  }
+}

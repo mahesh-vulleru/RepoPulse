@@ -26,8 +26,10 @@ export interface Project {
   priority?: ProjectPriority;
   techStack?: string[];
   startDate: string;
-  endDate: string;
+  endDate?: string | null;
   completionDate?: string;
+  localFolderModifiedAt?: string;
+  notes?: string;
   status: ProjectStatus;
   progress?: number;
   archived?: boolean;
