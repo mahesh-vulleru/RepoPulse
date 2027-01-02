@@ -542,3 +542,45 @@ html { scroll-behavior: smooth; }
   .lp-why-grid, .lp-features-grid, .lp-steps-grid { grid-template-columns: 1fr; }
   .lp-hero { padding: 64px 0 54px; }
 }
+
+/* === Fixed Independently Scrollable Sidebar & Logout === */
+.sidebar {
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+}
+.sidebar > nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #D9CFC3 transparent;
+}
+.sidebar > nav::-webkit-scrollbar {
+  width: 5px;
+}
+.sidebar > nav::-webkit-scrollbar-thumb {
+  background: #D9CFC3;
+  border-radius: 999px;
+}
+.sidebar > nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-bottom {
+  flex-shrink: 0;
+  padding-top: 10px;
+}
+.sidebar-logout {
+  margin-top: 8px;
+  color: var(--accent);
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.sidebar-logout:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-secondary);
+  color: var(--accent-hover);
+}
