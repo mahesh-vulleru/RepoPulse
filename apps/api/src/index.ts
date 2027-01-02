@@ -17,6 +17,12 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { loadEnv } from './env';
 import {
+  DAY_MS,
+  getSaturdayWeekStart,
+  istStartOfDay,
+  toIstYmd,
+} from './weekly';
+import {
   deleteFromAppwrite,
   getAppwriteFileBuffer,
   isAppwriteConfigured,
@@ -281,6 +287,21 @@ const Notification = model(
   )
 );
 
+const WorkspaceSetting = model(
+  'WorkspaceSetting',
+  new Schema(
+    {
+      key: { type: String, unique: true, default: 'default' },
+      name: { type: String, default: 'Engineering' },
+      description: {
+        type: String,
+        default: 'Shared team project & GitHub repository workspace.',
+      },
+    },
+    { timestamps: true }
+  )
+);
+
 const createNotification = async (
   title: string,
   message: string,
@@ -377,6 +398,12 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 });
 
 app.post('/api/auth/register', authLimiter, async (req, res) => {
+  if (!env.allowRegistration) {
+    res.status(403).json({
+      message: 'Public registration is disabled. Contact your administrator.',
+    });
+    return;
+  }
   const input = z
     .object({
       name: z.string().trim().min(2),
@@ -463,10 +490,6 @@ app.get('/api/settings/status', auth, (_req, res) => {
 });
 
 app.get('/api/projects/weekly-history', auth, async (req, res) => {
-  const IST_MS = 5.5 * 60 * 60 * 1000;
-  const toIstYmd = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
-  const istStartOfDay = (ymd: string) => new Date(`${ymd}T00:00:00+05:30`);
-
   const nowIst = toIstYmd(new Date());
   const year = Number(req.query.year) || Number(nowIst.slice(0, 4));
   const month = Number(req.query.month) || Number(nowIst.slice(5, 7)); // 1..12
@@ -475,11 +498,7 @@ app.get('/api/projects/weekly-history', auth, async (req, res) => {
   const nextYear = month === 12 ? year + 1 : year;
   const nextMonth = month === 12 ? 1 : month + 1;
   const monthEnd = istStartOfDay(`${nextYear}-${pad(nextMonth)}-01`);
-
-  const firstWeekCursor = new Date(monthStart.getTime());
-  const istDay = new Date(firstWeekCursor.getTime() + IST_MS).getUTCDay(); // 0=Sun..6=Sat
-  const diffToSaturday = -((istDay + 1) % 7);
-  firstWeekCursor.setTime(firstWeekCursor.getTime() + diffToSaturday * 86400000);
+  const firstWeekCursor = getSaturdayWeekStart(monthStart);
 
   const authUser = (req as AuthRequest).user!;
   const isAdmin = authUser.role === 'Admin';
@@ -527,13 +546,8 @@ app.get('/api/projects/weekly', auth, async (req, res) => {
   const rawDate = typeof req.query.weekStart === 'string' && !Number.isNaN(Date.parse(req.query.weekStart))
     ? new Date(req.query.weekStart)
     : new Date();
-  const day = rawDate.getDay();
-  const diffToSaturday = -((day + 1) % 7);
-  const weekStart = new Date(rawDate);
-  weekStart.setHours(0, 0, 0, 0);
-  weekStart.setDate(weekStart.getDate() + diffToSaturday);
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 7);
+  const weekStart = getSaturdayWeekStart(rawDate);
+  const weekEnd = new Date(weekStart.getTime() + 7 * DAY_MS);
 
   const authUser = (req as AuthRequest).user!;
   const isAdmin = authUser.role === 'Admin';
@@ -872,12 +886,25 @@ app.patch('/api/projects/:id/assign', auth, admin, async (req, res) => {
 });
 
 app.patch('/api/projects/:id/archive', auth, async (req, res) => {
-  const archived = Boolean(req.body?.archived ?? true);
-  const p = await Project.findByIdAndUpdate(req.params.id, { archived }, { new: true });
-  if (!p) {
+  const existing = await Project.findById(req.params.id);
+  if (!existing) {
     res.status(404).json({ message: 'Project not found' });
     return;
   }
+  const authUser = (req as AuthRequest).user!;
+  const allowed =
+    authUser.role === 'Admin' ||
+    existing.createdById === authUser.id ||
+    existing.creator === authUser.name ||
+    (Array.isArray(existing.assignedMemberIds) && existing.assignedMemberIds.includes(authUser.id));
+  if (!allowed) {
+    res.status(403).json({ message: 'Not authorized to archive this project.' });
+    return;
+  }
+  const archived = Boolean(req.body?.archived ?? true);
+  existing.archived = archived;
+  await existing.save();
+  const p = existing;
   const actor = (req as AuthRequest).user?.name || '';
   await recordActivity(`${archived ? 'archived' : 'unarchived'} ${p.name}`, actor, 'project');
   emitUpdate('project', 'updated', actor);
@@ -907,7 +934,17 @@ app.get('/api/projects/:id/github', auth, async (req, res) => {
       fetch(`https://api.github.com/repos/${owner}/${repo}/pulls?state=open&per_page=5`, { headers }),
     ]);
     if (!repoRes.ok) {
-      res.json({ owner, repo, defaultBranch: p.defaultBranch || 'main', available: false, message: 'GitHub API unavailable or private repo without GITHUB_TOKEN.' });
+      const rateLimited = repoRes.status === 403 && repoRes.headers.get('x-ratelimit-remaining') === '0';
+      res.json({
+        owner,
+        repo,
+        defaultBranch: p.defaultBranch || 'main',
+        available: false,
+        syncedAt: new Date().toISOString(),
+        message: rateLimited
+          ? 'GitHub API rate limit reached. Try again later or configure GITHUB_TOKEN.'
+          : 'GitHub API unavailable or private repo without GITHUB_TOKEN.',
+      });
       return;
     }
     const repoData: any = await repoRes.json();
@@ -918,8 +955,12 @@ app.get('/api/projects/:id/github', auth, async (req, res) => {
       available: true,
       owner,
       repo,
+      description: repoData.description || '',
+      language: repoData.language || 'Unknown',
+      visibility: repoData.private ? 'Private' : 'Public',
       defaultBranch: repoData.default_branch,
       updatedAt: repoData.pushed_at || repoData.updated_at,
+      syncedAt: new Date().toISOString(),
       stars: repoData.stargazers_count,
       openIssues: repoData.open_issues_count,
       commits: commits.map((c) => ({ sha: String(c.sha).slice(0, 7), message: c.commit?.message?.split('\n')[0] || '', author: c.commit?.author?.name || '', date: c.commit?.author?.date })),
@@ -1207,17 +1248,42 @@ app.delete('/api/comments/:id', auth, async (req, res) => {
   res.status(204).end();
 });
 
-// Notifications
-app.get('/api/notifications', auth, async (_req, res) => {
-  res.json(await Notification.find().sort({ createdAt: -1 }).limit(50));
+// Shared workspace settings
+app.get('/api/workspace', auth, async (_req, res) => {
+  let doc = await WorkspaceSetting.findOne({ key: 'default' });
+  if (!doc) doc = await WorkspaceSetting.create({ key: 'default' });
+  res.json({ name: doc.name, description: doc.description });
+});
+app.patch('/api/workspace', auth, admin, async (req, res) => {
+  const input = z.object({ name: z.string().trim().min(2).max(80), description: z.string().trim().max(500).optional() }).safeParse(req.body);
+  if (!input.success) { res.status(400).json({ message: 'Provide a valid workspace name.' }); return; }
+  const doc = await WorkspaceSetting.findOneAndUpdate(
+    { key: 'default' },
+    { name: input.data.name, ...(input.data.description !== undefined ? { description: input.data.description } : {}) },
+    { new: true, upsert: true }
+  );
+  emitUpdate('team', 'updated', (req as AuthRequest).user?.name || '');
+  res.json({ name: doc.name, description: doc.description });
+});
+
+// Notifications (recipient-scoped)
+app.get('/api/notifications', auth, async (req, res) => {
+  const uid = (req as AuthRequest).user!.id;
+  res.json(await Notification.find({ recipient: { $in: ['all', uid] } }).sort({ createdAt: -1 }).limit(50));
 });
 app.patch('/api/notifications/:id/read', auth, async (req, res) => {
-  const n = await Notification.findByIdAndUpdate(req.params.id, { read: true }, { new: true });
+  const uid = (req as AuthRequest).user!.id;
+  const n = await Notification.findOneAndUpdate(
+    { _id: req.params.id, recipient: { $in: ['all', uid] } },
+    { read: true },
+    { new: true }
+  );
   if (!n) { res.status(404).json({ message: 'Notification not found' }); return; }
   res.json(n);
 });
-app.post('/api/notifications/read-all', auth, async (_req, res) => {
-  await Notification.updateMany({ read: false }, { read: true });
+app.post('/api/notifications/read-all', auth, async (req, res) => {
+  const uid = (req as AuthRequest).user!.id;
+  await Notification.updateMany({ read: false, recipient: { $in: ['all', uid] } }, { read: true });
   res.json({ ok: true });
 });
 

@@ -110,3 +110,51 @@ describe('parsePagination', () => {
     assert.throws(() => parsePagination({ page: '1', limit: '150' }));
   });
 });
+
+describe('Asia/Kolkata weekly grouping boundaries', () => {
+  const IST_MS = 5.5 * 60 * 60 * 1000;
+  const toIstYmd = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
+  const mondayOf = (iso: string) => {
+    const d = new Date(iso);
+    const istYmd = toIstYmd(d);
+    const start = new Date(`${istYmd}T00:00:00+05:30`);
+    const day = new Date(start.getTime() + IST_MS).getUTCDay();
+    start.setTime(start.getTime() + (day === 0 ? -6 : 1 - day) * 86400000);
+    return toIstYmd(start);
+  };
+
+  it('groups Dec 15, 16, 17, 18 into week of 2026-12-14', () => {
+    assert.equal(mondayOf('2026-12-15T05:05:00+05:30'), '2026-12-14');
+    assert.equal(mondayOf('2026-12-16T10:26:00+05:30'), '2026-12-14');
+    assert.equal(mondayOf('2026-12-17T14:08:00+05:30'), '2026-12-14');
+    assert.equal(mondayOf('2026-12-18T00:05:00+05:30'), '2026-12-14');
+  });
+
+  it('groups Dec 24 into week of 2026-12-21', () => {
+    assert.equal(mondayOf('2026-12-24T17:34:00+05:30'), '2026-12-21');
+  });
+
+  it('groups Dec 28 and Jan 1 into week of 2026-12-28', () => {
+    assert.equal(mondayOf('2026-12-28T00:00:00+05:30'), '2026-12-28');
+    assert.equal(mondayOf('2027-01-01T12:00:00+05:30'), '2026-12-28');
+  });
+});
+
+import { getSaturdayWeekStart, toIstYmd } from './weekly';
+
+describe('getSaturdayWeekStart (Asia/Kolkata Sat-Fri)', () => {
+  it('handles Saturday and Friday boundaries', () => {
+    assert.equal(toIstYmd(getSaturdayWeekStart(new Date('2026-12-12T00:00:00+05:30'))), '2026-12-12');
+    assert.equal(toIstYmd(getSaturdayWeekStart(new Date('2026-12-18T23:59:59+05:30'))), '2026-12-12');
+  });
+
+  it('handles December to January year transition', () => {
+    assert.equal(toIstYmd(getSaturdayWeekStart(new Date('2026-12-26T00:00:00+05:30'))), '2026-12-26');
+    assert.equal(toIstYmd(getSaturdayWeekStart(new Date('2027-01-01T23:59:59+05:30'))), '2026-12-26');
+    assert.equal(toIstYmd(getSaturdayWeekStart(new Date('2027-01-02T00:00:00+05:30'))), '2027-01-02');
+  });
+
+  it('handles leap year Feb 29', () => {
+    assert.equal(toIstYmd(getSaturdayWeekStart(new Date('2028-02-29T10:00:00+05:30'))), '2028-02-26');
+  });
+});
