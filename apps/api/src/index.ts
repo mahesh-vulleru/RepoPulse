@@ -478,8 +478,8 @@ app.get('/api/projects/weekly-history', auth, async (req, res) => {
 
   const firstWeekCursor = new Date(monthStart.getTime());
   const istDay = new Date(firstWeekCursor.getTime() + IST_MS).getUTCDay(); // 0=Sun..6=Sat
-  const diffToMonday = istDay === 0 ? -6 : 1 - istDay;
-  firstWeekCursor.setTime(firstWeekCursor.getTime() + diffToMonday * 86400000);
+  const diffToSaturday = -((istDay + 1) % 7);
+  firstWeekCursor.setTime(firstWeekCursor.getTime() + diffToSaturday * 86400000);
 
   const authUser = (req as AuthRequest).user!;
   const isAdmin = authUser.role === 'Admin';
@@ -528,10 +528,10 @@ app.get('/api/projects/weekly', auth, async (req, res) => {
     ? new Date(req.query.weekStart)
     : new Date();
   const day = rawDate.getDay();
-  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const diffToSaturday = -((day + 1) % 7);
   const weekStart = new Date(rawDate);
   weekStart.setHours(0, 0, 0, 0);
-  weekStart.setDate(weekStart.getDate() + diffToMonday);
+  weekStart.setDate(weekStart.getDate() + diffToSaturday);
   const weekEnd = new Date(weekStart);
   weekEnd.setDate(weekStart.getDate() + 7);
 
